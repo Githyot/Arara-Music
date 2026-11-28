@@ -44,6 +44,16 @@ fn main() {
                 }
             }
         }
+        // karaoke <song> <out-prefix>: writes <out-prefix>.inst.wav and .voc.wav
+        "karaoke" => {
+            let (Some(f), Some(out)) = (rest.first(), rest.get(1)) else { eprintln!("uso: karaoke <música> <saída>"); return };
+            let t = Instant::now();
+            let (i, v) = (format!("{out}.inst.wav"), format!("{out}.voc.wav"));
+            match arara_core::karaoke::split_file(std::path::Path::new(f), i.as_ref(), v.as_ref(), &mut |_| {}) {
+                Ok(()) => println!("{i} + {v} ({:.0} ms)", t.elapsed().as_secs_f64() * 1000.0),
+                Err(e) => println!("{f}: erro: {e}"),
+            }
+        }
         "scan" => {
             let covers = CoverCache::new(&paths.covers).unwrap();
             let roots: Vec<PathBuf> = rest.iter().map(PathBuf::from).collect();

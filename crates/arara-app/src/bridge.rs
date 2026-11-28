@@ -252,6 +252,12 @@ pub mod qobject {
         #[cxx_name = "requestAnalysis"]
         fn request_analysis(self: Pin<&mut Library>, track_id: i64);
 
+        /// Karaoke: split a song into instrumental + voice (cached) on a worker
+        /// thread; answers with `karaokeProgress` and `karaokeReady`.
+        #[qinvokable]
+        #[cxx_name = "prepareKaraoke"]
+        fn prepare_karaoke(self: Pin<&mut Library>, track_id: i64);
+
         /// Forget the stored lyrics (wrong version, unsynced) and look them up again.
         #[qinvokable]
         #[cxx_name = "refetchLyrics"]
@@ -539,6 +545,16 @@ pub mod qobject {
         #[cxx_name = "trackEdited"]
         fn track_edited(self: Pin<&mut Library>, track_id: i64, json: QString);
 
+        /// 0..1 while a song is being split for karaoke.
+        #[qsignal]
+        #[cxx_name = "karaokeProgress"]
+        fn karaoke_progress(self: Pin<&mut Library>, track_id: i64, progress: f64);
+
+        /// `json`: {inst, voc} (file URLs) or {error: "mono" | "remote" | "decode"}.
+        #[qsignal]
+        #[cxx_name = "karaokeReady"]
+        fn karaoke_ready(self: Pin<&mut Library>, track_id: i64, json: QString);
+
         #[qsignal]
         #[cxx_name = "analysisReady"]
         fn analysis_ready(self: Pin<&mut Library>, track_id: i64, json: QString);
@@ -559,7 +575,7 @@ use core::pin::Pin;
 use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::QString;
 use serde_json::json;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 pub struct LibraryRust {
     scanning: bool,
@@ -2043,6 +2059,44 @@ impl qobject::Library {
             let res = Db::open(&db_path).ok().and_then(|db| arara_core::analysis::cached_or_analyze(&db, track_id));
             let s = res.map(|a| serde_json::to_string(&a).unwrap_or_else(|_| "null".into())).unwrap_or_else(|| "null".into());
             let _ = qt.queue(move |o| o.analysis_ready(track_id, qs(&s)));
+        });
+    }
+
+    pub fn prepare_karaoke(self: Pin<&mut Self>, track_id: i64) {
+        let qt = self.qt_thread();
+        let db_path = self.db_path.clone();
+        let cache = self.covers_dir.parent().map(|p| p.join("karaoke")).unwrap_or_else(|| self.covers_dir.join("karaoke"));
+        // One split at a time (the current song first, then the next one).
+        static BUSY: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        std::thread::spawn(move || {
+            let _g = BUSY.lock();
+            let row: Option<(String, i64)> = Db::open(&db_path).ok().and_then(|db| {
+                db.conn.query_row("SELECT path, mtime FROM tracks WHERE id=?1", [track_id], |r| Ok((r.get(0)?, r.get(1)?))).ok()
+            });
+            let json = match row {
+                None => serde_json::json!({ "error": "decode" }),
+                Some((path, _)) if path.starts_with(remote::PREFIX) => serde_json::json!({ "error": "remote" }),
+                Some((path, mtime)) => {
+                    let q = qt.clone();
+                    let mut progress = move |p: f32| {
+                        let _ = q.queue(move |o| o.karaoke_progress(track_id, p as f64));
+                    };
+                    // ~85 MB per 4-minute song; keep about the last dozen songs
+                    match arara_core::karaoke::cached_or_split(&cache, track_id, mtime, Path::new(&path), 1 << 30, &mut progress) {
+                        Ok(st) => serde_json::json!({
+                            "inst": remote::file_url(&st.instrumental.to_string_lossy()),
+                            "voc": remote::file_url(&st.vocals.to_string_lossy()),
+                        }),
+                        Err(arara_core::karaoke::KaraokeError::Mono) => serde_json::json!({ "error": "mono" }),
+                        Err(e) => {
+                            log::warn!("karaoke split of {path}: {e}");
+                            serde_json::json!({ "error": "decode" })
+                        }
+                    }
+                }
+            };
+            let s = json.to_string();
+            let _ = qt.queue(move |o| o.karaoke_ready(track_id, qs(&s)));
         });
     }
 

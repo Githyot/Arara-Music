@@ -46,6 +46,13 @@ Item {
     signal loopSet(real s, real e)
     signal stopLoop()
     signal menuRequested(var track, real x, real y)
+    // Karaoke: the singer's voice taken out, with its volume on a slider.
+    property bool karaoke: false
+    property string karaokeState: "off"   // off, preparing, ready, mono, remote, decode
+    property real karaokeProgress: 0
+    property real vocalLevel: 0
+    signal karaokeToggled()
+    signal vocalLevelMoved(real v)
 
     // Marking a new excerpt: "" (off), "start", then "end". A line of the
     // lyrics, or the current position, gives each point.
@@ -205,6 +212,13 @@ Item {
                     onClicked: ls.study()
                 }
                 FlatButton {
+                    icon: "mic"; circular: true; iconColor: "white"
+                    tip: ls.karaoke ? "Desligar o karaokê" : "Karaokê: tirar a voz do cantor"
+                    checked: ls.karaoke
+                    color: ls.karaoke ? Qt.rgba(1, 1, 1, hovered ? 0.4 : 0.32) : hovered ? Qt.rgba(1, 1, 1, 0.2) : Qt.rgba(1, 1, 1, 0.1)
+                    onClicked: ls.karaokeToggled()
+                }
+                FlatButton {
                     id: plBtn
                     icon: "playlist"; circular: true; iconColor: "white"
                     color: hovered ? Qt.rgba(1, 1, 1, 0.2) : Qt.rgba(1, 1, 1, 0.1)
@@ -215,6 +229,56 @@ Item {
                     icon: "more"; circular: true; iconColor: "white"
                     color: hovered ? Qt.rgba(1, 1, 1, 0.2) : Qt.rgba(1, 1, 1, 0.1)
                     onClicked: { var p = moreBtn.mapToItem(null, 0, moreBtn.height); ls.menuRequested(ls.track, p.x, p.y) }
+                }
+            }
+            // Karaoke on: the voice's volume (or why it can't be taken out).
+            Rectangle {
+                id: karaokePill
+                visible: ls.karaoke && ls.track !== null
+                anchors.horizontalCenter: parent.horizontalCenter
+                width: Math.min(leftCol.width, 340); height: 40; radius: 20
+                color: Qt.rgba(1, 1, 1, 0.16)
+                border.color: Qt.rgba(1, 1, 1, 0.25)
+                readonly property bool ready: ls.karaokeState === "ready"
+                Row {
+                    anchors.fill: parent
+                    anchors.leftMargin: 14; anchors.rightMargin: 14
+                    spacing: 10
+                    Icon { anchors.verticalCenter: parent.verticalCenter; name: "mic"; size: 16; color: "white" }
+                    Text {
+                        anchors.verticalCenter: parent.verticalCenter
+                        visible: karaokePill.ready
+                        text: "Voz"
+                        color: "white"; font.family: Theme.font; font.pointSize: Theme.fontSize; font.weight: Font.DemiBold
+                    }
+                    ThemedSlider {
+                        id: vocalSlider
+                        visible: karaokePill.ready
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: parent.width - 16 - 10 - 32 - 10 - 38 - 10
+                        onDark: true
+                        from: 0; to: 1; stepSize: 0.01
+                        value: ls.vocalLevel
+                        onMoved: ls.vocalLevelMoved(value)
+                    }
+                    Text {
+                        anchors.verticalCenter: parent.verticalCenter
+                        visible: karaokePill.ready
+                        width: 38; horizontalAlignment: Text.AlignRight
+                        text: Math.round(vocalSlider.value * 100) + "%"
+                        color: Qt.rgba(1, 1, 1, 0.85); font.family: Theme.font; font.pointSize: Theme.fontSize
+                    }
+                    Text {
+                        anchors.verticalCenter: parent.verticalCenter
+                        visible: !karaokePill.ready
+                        width: parent.width - 26
+                        elide: Text.ElideRight
+                        text: ls.karaokeState === "preparing" ? "Tirando a voz… " + Math.round(ls.karaokeProgress * 100) + "%"
+                            : ls.karaokeState === "mono" ? "Gravação mono: não dá para tirar a voz"
+                            : ls.karaokeState === "remote" ? "Só funciona com músicas do computador"
+                            : "Não foi possível ler esta música"
+                        color: "white"; font.family: Theme.font; font.pointSize: Theme.fontSize
+                    }
                 }
             }
             // While a part repeats: what it is, and a way out.

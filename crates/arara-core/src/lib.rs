@@ -9,6 +9,7 @@ pub mod dupes;
 pub mod edit;
 pub mod import;
 pub mod info;
+pub mod karaoke;
 pub mod infostore;
 pub mod lyrics;
 pub mod lyricsearch;
