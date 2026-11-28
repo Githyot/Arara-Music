@@ -137,14 +137,16 @@ Item {
         Column {
             id: leftCol
             anchors.centerIn: parent
+            // The loop chip at the bottom grows the column downwards only, so
+            // the cover and buttons stay where they were.
+            anchors.verticalCenterOffset: ls.wide && loopChip.visible ? (loopChip.height + spacing) / 2 : 0
             width: Math.min(left.width - 64, 380)
             spacing: 14
             MotionCover {
                 // Room left for the cover once text and controls are placed
                 // (narrow: the top part may take up to 60% of the screen).
                 readonly property real room: ls.wide ? ls.height - 330
-                    : ls.height * 0.6 - 32 - titleBlock.height - lsControls.height - btnRow.height
-                      - (loopChip.visible ? loopChip.height + leftCol.spacing : 0) - 3 * leftCol.spacing
+                    : ls.height * 0.6 - 32 - titleBlock.height - lsControls.height - btnRow.height - 3 * leftCol.spacing
                 visible: ls.wide || room >= 120
                 width: Math.max(0, Math.min(parent.width, room)); height: width
                 anchors.horizontalCenter: parent.horizontalCenter
@@ -159,10 +161,10 @@ Item {
                 Row {
                     anchors.horizontalCenter: parent.horizontalCenter
                     spacing: 8
-                    Text {
+                    // One line that slides when too long, so nothing below moves.
+                    MarqueeText {
                         id: lsTitle
                         width: Math.min(implicitWidth, leftCol.width - (lsE.visible ? lsE.width + 8 : 0))
-                        elide: Text.ElideRight
                         text: ls.track ? ls.track.title : ""
                         color: "white"; font.family: Theme.font; font.pointSize: Theme.headingSize + 1; font.weight: Theme.headingWeight
                     }
@@ -171,6 +173,7 @@ Item {
                 // "Artist — Album": each name is a link to its page, like in the side panel.
                 Row {
                     id: links
+                    height: sep.implicitHeight
                     readonly property string artist: ls.track ? ls.track.artist || "" : ""
                     readonly property string album: ls.track ? ls.track.album || "" : ""
                     readonly property real room: leftCol.width - (sep.visible ? sep.implicitWidth : 0)

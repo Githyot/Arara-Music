@@ -49,7 +49,7 @@ install -Dm644 %{_sourcedir}/LICENSE %{buildroot}%{_datadir}/licenses/%{name}/LI
 
 %changelog
 * Sat Nov 28 2026 Arara Music <noreply@anthropic.com> - 0.7.48-1
-- Tela da letra: cliques não atravessam mais para a página de baixo, botão Fila mostra a fila no lugar da letra e o botão de playlist ganhou ícone próprio
+- Tela da letra: cliques não atravessam mais para a página de baixo, botão Fila mostra a fila no lugar da letra e o botão de playlist ganhou ícone próprio; painel do player e tela da letra com título em uma linha (rola quando é longo), botões sempre no mesmo lugar
 
 * Fri Nov 27 2026 Arara Music <noreply@anthropic.com> - 0.7.47-1
 - Versão única com a 0.7.45 (busca pela letra) e a 0.7.46 (aviso de música já na playlist)

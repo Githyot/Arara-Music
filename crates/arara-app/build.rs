@@ -29,6 +29,7 @@ fn main() {
         "qml/ui/SpeedPopup.qml",
         "qml/ui/PlayerPanel.qml",
         "qml/ui/LyricsScreen.qml",
+        "qml/ui/MarqueeText.qml",
         "qml/ui/VolumeSlider.qml",
         "qml/ui/HomePage.qml",
         "qml/ui/RecapPage.qml",
