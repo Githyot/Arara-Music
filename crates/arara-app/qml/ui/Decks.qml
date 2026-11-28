@@ -51,7 +51,7 @@ Item {
 
     // ---------- commands ----------
     function stopAll() {
-        fader.stop(); pauseFade.stop()
+        fader.stop(); pauseFade.stop(); swapWatch.stop()
         deckA.stop(); deckB.stop()
         deckA.fade = 1; deckB.fade = 1
         outgoing = null
@@ -65,16 +65,20 @@ Item {
         d.fade = 1
         d.track = track
         d.seekOnLoad = startMs > 0 ? startMs : -1
-        if (d.source.toString() === track.url) d.source = ""   // reload the same song from the top
-        d.source = track.url
+        var url = urlFor(track)
+        if (d.source.toString() === url) d.source = ""   // reload the same song from the top
+        d.source = url
         if (play) d.play()
+        wantStems(track)
     }
 
     // Get the idle deck ready with the next song (paused, at its start point).
     function preload(track, startMs) {
         if (transitioning) return
         var d = idle
-        if (d.track && d.track.id === track.id && d.source.toString() === track.url) {
+        var url = urlFor(track)
+        wantStems(track)
+        if (d.track && d.track.id === track.id && d.source.toString() === url) {
             if (startMs > 0 && Math.abs(d.seekOnLoad - startMs) > 30) d.seekOnLoad = startMs
             return
         }
@@ -82,11 +86,11 @@ Item {
         d.fade = 0
         d.track = track
         d.seekOnLoad = startMs > 0 ? startMs : -1
-        d.source = track.url
+        d.source = url
         // Ask GStreamer to open the stream now; it stays silent (fade 0) until used.
         d.pause()
     }
-    function isPreloaded(track) { return !!idle.track && idle.track.id === track.id && idle.mediaStatus !== MediaPlayer.InvalidMedia }
+    function isPreloaded(track) { return !!idle.track && idle.track.id === track.id && idle.source.toString() === urlFor(track) && idle.mediaStatus !== MediaPlayer.InvalidMedia }
 
     // Fade from the active deck into `track` over `ms` (0 = gapless switch).
     // `cut` stops the old song at once when the fade ends (trimmed silence).
@@ -114,6 +118,7 @@ Item {
 
     // End a running transition right away (user action during the fade).
     function finish() {
+        swapWatch.stop()
         if (!fader.running) return
         fader.stop()
         settle()
@@ -142,6 +147,133 @@ Item {
         pauseFade.target = active; pauseFade.from = 0; pauseFade.to = 1
         pauseFade.duration = ms; pauseFade.pausing = false
         pauseFade.start()
+    }
+
+    // ---------- karaoke ----------
+    // With karaoke on, a deck plays the song's instrumental (made by
+    // Library.prepareKaraoke) and a third player, `vocal`, plays the voice
+    // alone in step with it at `vocalLevel` (0 = no voice, 1 = the song as
+    // recorded). Without the split files yet, the original plays.
+    property bool karaoke: false
+    property real vocalLevel: 0
+    property var stems: ({})            // track id → { inst, voc } file URLs
+    signal stemsNeeded(var track)
+    function urlFor(track) {
+        if (!track) return ""
+        var s = karaoke ? stems[track.id] : null
+        return s ? s.inst : track.url
+    }
+    function wantStems(track) { if (karaoke && track && !stems[track.id] && !track.free) stemsNeeded(track) }
+    function addStems(id, s) {
+        var o = Object.assign({}, stems); o[id] = s; stems = o
+        if (!karaoke) return
+        if (active.track && active.track.id === id) refreshSource()
+        else if (idle.track && idle.track.id === id && !transitioning) preload(idle.track, idle.seekOnLoad)
+    }
+    onKaraokeChanged: {
+        if (karaoke) { wantStems(active.track); if (idle.track) wantStems(idle.track) }
+        refreshSource()
+        if (idle.track && !transitioning && idle.source.toString() !== urlFor(idle.track)) preload(idle.track, idle.seekOnLoad)
+    }
+    // Put the active song on the right file (instrumental or original) without
+    // stopping: the other deck starts silent at the same spot, then a short fade.
+    function refreshSource() {
+        var t = active.track
+        if (!t || active.source.toString() === "" || active.source.toString() === urlFor(t)) return
+        finish()
+        if (active.playbackState !== MediaPlayer.PlayingState) {
+            var at = active.position
+            active.seekOnLoad = at > 0 ? at : -1
+            active.source = urlFor(t)
+            if (active.playbackState === MediaPlayer.PausedState) active.pause()
+            return
+        }
+        var d = idle
+        d.stop()
+        d.fade = 0
+        d.track = t
+        d.source = urlFor(t)
+        d.seekOnLoad = active.position + swapLead * Math.max(0.25, rate)
+        d.play()
+        swapWatch.restart()
+    }
+    property real swapLead: 180   // ms a new pipeline needs to start; learnt on each swap
+    Timer {
+        id: swapWatch
+        interval: 20; repeat: true
+        property int ticks: 0
+        onRunningChanged: ticks = 0
+        onTriggered: {
+            var d = root.idle
+            if (++ticks > 150) { stop(); return }   // gave up after 3 s: keep the old one
+            if (d.playbackState !== MediaPlayer.PlayingState || d.seekOnLoad > 0 || d.position <= 0) return
+            // the new deck is running: learn how far off its start was, then fade
+            var diff = d.position - root.active.position
+            root.swapLead = Math.max(40, Math.min(600, root.swapLead - diff * 0.7))
+            stop()
+            var from = root.active
+            root.outgoing = from
+            root.active = d
+            fader.duration = 350
+            fader.cut = true
+            fader.from = 0; fader.to = 1
+            fader.start()
+        }
+    }
+
+    // The voice: follows the active deck while it plays an instrumental.
+    readonly property var activeStems: karaoke && active.track ? stems[active.track.id] || null : null
+    readonly property string vocalUrl: activeStems && active.source.toString() === activeStems.inst ? activeStems.voc : ""
+    readonly property bool vocalWanted: vocalUrl !== "" && vocalLevel > 0.005 && active.playbackState === MediaPlayer.PlayingState
+    onVocalUrlChanged: { vocal.stop(); vocal.source = vocalUrl; vocalSync.sync() }
+    onVocalWantedChanged: vocalSync.sync()
+    property real vocalLead: 150
+    readonly property bool debugKaraoke: Qt.application.arguments.indexOf("--debug-karaoke") >= 0
+    MediaPlayer {
+        id: vocal
+        property real seekOnLoad: -1
+        audioOutput: AudioOutput {
+            device: root.device
+            volume: Math.max(0, Math.min(1, root.volume * root.active.gainSmooth * root.active.fade * root.vocalLevel))
+        }
+        function applySeek() { if (seekOnLoad >= 0 && seekable) { position = seekOnLoad; seekOnLoad = -1; vocalSync.justSeeked = true } }
+        onSeekableChanged: applySeek()
+        onMediaStatusChanged: if (mediaStatus === MediaPlayer.LoadedMedia || mediaStatus === MediaPlayer.BufferedMedia) applySeek()
+        onPlaybackStateChanged: applySeek()
+    }
+    Timer {
+        id: vocalSync
+        interval: 250; repeat: true
+        running: root.vocalWanted
+        property bool justSeeked: false
+        function seekVocal() {
+            if (root.debugKaraoke) console.log("karaoke: voice seek, off by", vocal.position - root.active.position, "ms, lead", root.vocalLead)
+            vocal.seekOnLoad = root.active.position + root.vocalLead * Math.max(0.25, root.rate)
+            vocal.applySeek()
+        }
+        function sync() {
+            if (!root.vocalWanted) { if (vocal.playbackState === MediaPlayer.PlayingState) vocal.pause(); return }
+            if (Math.abs(vocal.playbackRate - root.active.playbackRate) > 0.001) vocal.playbackRate = root.active.playbackRate
+            if (vocal.playbackState !== MediaPlayer.PlayingState) { vocal.play(); seekVocal(); return }
+            if (vocal.seekOnLoad >= 0) return
+            var diff = vocal.position - root.active.position
+            if (root.debugKaraoke) console.log("karaoke: voice off by", diff, "ms")
+            if (justSeeked) {
+                // how far the last correction landed from the target: aim better next time
+                justSeeked = false
+                if (Math.abs(diff) < 400) root.vocalLead = Math.max(0, Math.min(600, root.vocalLead - diff * 0.7))
+            }
+            if (Math.abs(diff) > 40) seekVocal()
+        }
+        onTriggered: sync()
+    }
+    Connections {
+        target: root.active
+        // a jump (seek, loop, excerpt) moves the voice too
+        function onPositionChanged() {
+            if (!root.vocalWanted || vocal.seekOnLoad >= 0 || vocal.playbackState !== MediaPlayer.PlayingState) return
+            if (Math.abs(vocal.position - root.active.position) > 600) vocalSync.seekVocal()
+        }
     }
 
     NumberAnimation {

@@ -42,7 +42,8 @@ Window {
         xfmanual: true, xfpause: true, xfbeat: false, xfloud: true, xflatency: 160,
         hidden: [], collapsed: ({ categories: true }), winbuttons: "close",
         edittags: true, hidedupes: true,
-        hidestudypanel: false   // aba Estudos sem o player do lado
+        hidestudypanel: false,  // aba Estudos sem o player do lado
+        vocals: 0.0             // karaoke: volume of the singer's voice (0–1)
     })
     property var prefs: prefDefaults
     function loadPrefs() {
@@ -331,6 +332,13 @@ Window {
             if (e !== (Prefs.explicitOverride[Number(trackId)] !== undefined ? Prefs.explicitOverride[Number(trackId)] : -1)) Prefs.setExplicit(trackId, e)
         }
         onAnalysisReady: (trackId, json) => xf.store(Number(trackId), json)
+        onKaraokeProgress: (trackId, p) => { if (player.current && player.current.id === Number(trackId)) win.karaokeProgress = p }
+        onKaraokeReady: (trackId, json) => {
+            var id = Number(trackId), o = JSON.parse(json)
+            var jobs = Object.assign({}, win.karaokeJobs); delete jobs[id]; win.karaokeJobs = jobs
+            if (o.error) { var e = Object.assign({}, win.karaokeErrors); e[id] = o.error; win.karaokeErrors = e }
+            else decks.addStems(id, o)
+        }
         onMediaCommand: (cmd, arg) => {
             var us = Number(arg)
             switch (cmd) {
@@ -529,6 +537,14 @@ Window {
         gainFor: function (t) { return win.trackGain(t) }
         curve: win.prefs.xfcurve
         onRateApplied: (r) => library.mprisRate(r)
+        karaoke: win.karaoke
+        vocalLevel: Math.max(0, Math.min(1, Number(win.prefs.vocals) || 0))
+        onStemsNeeded: (t) => {
+            if (win.karaokeJobs[t.id] || win.karaokeErrors[t.id]) return
+            var j = Object.assign({}, win.karaokeJobs); j[t.id] = true; win.karaokeJobs = j
+            if (player.current && player.current.id === t.id) win.karaokeProgress = 0
+            library.prepareKaraoke(t.id)
+        }
         Component.onCompleted: library.mprisRate(Prefs.playbackRate)
         // A missing file or unreachable server: say so and move on, but don't
         // spin through a whole queue of broken tracks.
@@ -552,6 +568,16 @@ Window {
         }
     }
     readonly property MediaPlayer media: decks.active
+    // ---------- karaoke (voice removed, its volume on a slider) ----------
+    property bool karaoke: false
+    property var karaokeJobs: ({})      // track id → true while being split
+    property var karaokeErrors: ({})    // track id → "mono" | "remote" | "decode"
+    property real karaokeProgress: 0
+    // For the current song: "off", "preparing", "ready" or the error.
+    readonly property string karaokeState: !karaoke || !player.current ? "off"
+        : decks.stems[player.current.id] ? "ready"
+        : player.current.free ? "remote"
+        : win.karaokeErrors[player.current.id] || "preparing"
     readonly property bool debugXf: Qt.application.arguments.indexOf("--debug-transitions") >= 0
     Connections { target: decks.active; function onSeekableChanged() { decks.applyPendingSeek() } }
 
@@ -985,7 +1011,8 @@ Window {
         player.playList(t, 0)
         player.unshuffled = t.slice(); player.shuffle = true; player.save()
     }
-    function onTrackMenu(t, x, y) { trackMenu.openAt(t, x, y, sidebar.playlists) }
+    function onTrackMenu(t, x, y) { trackMenu.openAt(t, x, y, sidebar.playlists, win.playlistsWith(t)) }
+    function playlistsWith(t) { return t && t.id > 0 ? JSON.parse(library.playlistsWithTrackJson(t.id)) : ({}) }
     function onStar(t, s) { library.setStarred(t.id, s); t.starred = s; if (nav.page === "starred") nav.refresh() }
 
     // ---------- chrome ----------
@@ -1397,7 +1424,13 @@ Window {
                     onExcerptSet: (t, s, e) => win.setExcerpt(t, s, e)
                     onExcerptCleared: (t) => win.setExcerpt(t, -1, -1)
                     onPlayExcerpt: excerptPlay.toggle()
-                    onAddToPlaylist: (t, x, y) => { if (t && !t.free) trackMenu.openPlaylistsAt(t, x, y, sidebar.playlists) }
+                    onAddToPlaylist: (t, x, y) => { if (t && !t.free) trackMenu.openPlaylistsAt(t, x, y, sidebar.playlists, win.playlistsWith(t)) }
+                    karaoke: win.karaoke
+                    karaokeState: win.karaokeState
+                    karaokeProgress: win.karaokeProgress
+                    vocalLevel: decks.vocalLevel
+                    onKaraokeToggled: win.karaoke = !win.karaoke
+                    onVocalLevelMoved: (v) => win.setPref("vocals", Math.round(v * 100) / 100)
                     onRefetchLyrics: { if (!player.current) return; win.lyrics = { kind: "none" }; win.loadingLyrics = true; library.refetchLyrics(player.current.id) }
                 }
 
@@ -1536,10 +1569,18 @@ Window {
             Prefs.setExplicit(t.id, e)
             toast.show(shown ? "Selo E removido" : "Marcada como explícita")
         }
-        onAddToPlaylist: (t, pid) => {
-            library.addToPlaylist(pid, JSON.stringify([t.id]))
+        onAddToPlaylist: (t, pid, times) => {
             var p = sidebar.playlists.find(function (x) { return x.id === pid })
-            toast.show("Adicionada a “" + (p ? p.name : "playlist") + "”")
+            var name = p ? p.name : "playlist"
+            function add() {
+                library.addToPlaylist(pid, JSON.stringify([t.id]))
+                toast.show(times > 0 ? "Adicionada de novo a “" + name + "”" : "Adicionada a “" + name + "”")
+            }
+            if (times > 0)
+                prompt.confirm("Já está em “" + name + "”",
+                               "“" + t.title + "” já está nesta playlist" + (times > 1 ? " (" + times + " vezes)" : "") + ". Adicionar novamente?",
+                               "Adicionar", add, true)
+            else add()
         }
         onNewPlaylistWith: (t) => prompt.ask("Nova playlist", "Com “" + t.title + "”", "", "Criar", function (name) {
             var id = Number(library.createPlaylist(name))
@@ -1690,7 +1731,7 @@ Window {
         onImportPlaylists: importDialog.start()
         onShortcuts: prompt.info("Atalhos de teclado",
             "Espaço: tocar ou pausar\nCtrl+,: preferências\nCtrl+→ / Ctrl+←: próxima / anterior\nCtrl+F: buscar\nCtrl+L: letra em tela cheia\n[ / ]: mais devagar / mais rápido\n\\: velocidade normal\nEsc: voltar\nCtrl+Q: sair\n\nNo editor de letras: Enter marca o verso, Backspace desfaz, ← volta 5 s")
-        onAbout: prompt.info("Arara Music 0.7.44",
+        onAbout: prompt.info("Arara Music 0.7.45",
             "Player de música leve em Rust e Qt, com temas GNOME, Apple, Android e Windows.\nLetras do LRCLIB, servidores Navidrome e Jellyfin.\n\nLicença GPL-3.0 · ícones do tema Adwaita")
     }
     // Decodes the animated covers once for every place that shows them.

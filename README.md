@@ -18,6 +18,7 @@ Player de música para Linux em **Rust + Qt/QML**, com visual inspirado no GNOME
 - Transições entre músicas: gapless, crossfade com curvas (suave, linear, S, DJ) e mixagem inteligente que pula silêncio, sobrepõe só os fades (como o MixRamp do MPD) e alinha na batida
 - Arrastar para reordenar fila e playlists; ordenação natural ("Artista 2" antes de "Artista 10")
 - Player à direita com abas Player / Fila / Letra, reprodução automática e tela de letra estilo karaokê
+- **Karaokê sem a voz**: o botão de microfone na tela da letra tira a voz do cantor e um controle deslizante devolve a voz no volume que você quiser (separação do centro do estéreo, feita no próprio computador em 1–3 s por música e guardada em cache)
 - Rolagem rápida com índice A–Z; gêneros, anos, compositores, pastas e coleções
 - Busca com filtros (`artista:`, `genero:`, `ano:2010-2019`, `pasta:`…), ordenação e playlists inteligentes
 - Várias pastas de música, selo Hi-Res/Sem perdas, letras baixadas em segundo plano
