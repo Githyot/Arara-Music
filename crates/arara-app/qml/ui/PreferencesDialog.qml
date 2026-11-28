@@ -443,6 +443,33 @@ Item {
                     }
                     Group {
                         visible: dlg.page === "lyrics"
+                        title: "Significado das letras"
+                        description: "Explicações do Genius na tela da letra: o que a música conta e o que cada trecho quer dizer. Muitas explicações estão em inglês."
+                        SwitchRow {
+                            title: "Mostrar o significado"
+                            subtitle: "Botão Significado na tela da letra e um balão ao lado das linhas explicadas"
+                            checked: dlg.get("genius")
+                            onToggled: dlg.set("genius", !checked)
+                        }
+                        FieldRow {
+                            enabled: dlg.get("genius")
+                            title: "Chave do Genius"
+                            subtitle: dlg.get("geniustoken") ? "Conectado. As explicações abertas ficam guardadas no computador" : "Grátis: crie um app em genius.com/api-clients e copie o “Client Access Token”"
+                            text: dlg.get("geniustoken")
+                            secret: true
+                            placeholder: "Cole a chave aqui"
+                            onCommitted: (t) => dlg.set("geniustoken", t)
+                        }
+                        ButtonRow {
+                            enabled: dlg.get("genius")
+                            title: "Como conseguir a chave"
+                            subtitle: "Entre com sua conta do Genius, clique em “New API Client”, preencha nome e site (pode ser github.com), salve e toque em “Generate Access Token”"
+                            button: "Abrir o Genius"
+                            onClicked: Qt.openUrlExternally("https://genius.com/api-clients")
+                        }
+                    }
+                    Group {
+                        visible: dlg.page === "lyrics"
                         title: "Arquivos de letra"
                         SwitchRow {
                             title: "Salvar letras ao lado das músicas"
@@ -1042,6 +1069,8 @@ Item {
     component FieldRow: RowBase {
         id: fr
         property string text: ""
+        property bool secret: false
+        property string placeholder: ""
         signal committed(string t)
         trailingWidth: 232
         Rectangle {
@@ -1054,6 +1083,14 @@ Item {
                 anchors { fill: parent; leftMargin: 10; rightMargin: 10 }
                 verticalAlignment: TextInput.AlignVCenter
                 text: fr.text; clip: true
+                echoMode: fr.secret && !activeFocus ? TextInput.Password : TextInput.Normal
+                autoScroll: activeFocus
+                Text {
+                    anchors.fill: parent; verticalAlignment: Text.AlignVCenter
+                    visible: fi.text === "" && !fi.activeFocus
+                    text: fr.placeholder; color: Theme.dimFg; elide: Text.ElideRight
+                    font.family: Theme.font; font.pointSize: Theme.fontSize
+                }
                 color: Theme.fg; selectionColor: Theme.accent; selectedTextColor: Theme.accentInk
                 font.family: Theme.font; font.pointSize: Theme.fontSize
                 onEditingFinished: if (text !== fr.text) fr.committed(text.trim())

@@ -42,7 +42,10 @@ Window {
         xfmanual: true, xfpause: true, xfbeat: false, xfloud: true, xflatency: 160,
         hidden: [], collapsed: ({ categories: true }), winbuttons: "close",
         edittags: true, hidedupes: true,
-        hidestudypanel: false   // aba Estudos sem o player do lado
+        hidestudypanel: false,  // aba Estudos sem o player do lado
+        vocals: 0.0,            // karaoke: volume of the singer's voice (0–1)
+        genius: true,           // "Significado" (Genius) on the lyrics screen
+        geniustoken: ""         // Genius API access token (genius.com/api-clients)
     })
     property var prefs: prefDefaults
     function loadPrefs() {
@@ -63,6 +66,7 @@ Window {
         var p = Object.assign({}, prefs); p[k] = v; prefs = p
         var d = prefDefaults[k]
         library.setSetting(k, typeof d === "boolean" ? (v ? "1" : "0") : typeof d === "object" ? JSON.stringify(v) : String(v))
+        if (k === "genius" || k === "geniustoken") { geniusFor = -1; if (lyricsMode) loadGenius(false) }
     }
     function resetPrefs() {
         for (var k in prefDefaults) if (k !== "hidden" && k !== "collapsed") setPref(k, prefDefaults[k])
@@ -73,6 +77,19 @@ Window {
     readonly property bool coverAccent: prefs.accent === "cover"
     readonly property bool autoLyrics: prefs.autolyrics
     property var lyrics: ({ kind: "none" })
+    // ---------- what the lyrics mean (Genius) ----------
+    // Only the song playing is kept; answers are cached in the database.
+    property var genius: ({ state: "off" })
+    property bool geniusLoading: false
+    property real geniusFor: -1
+    function loadGenius(force) {
+        var t = player.current
+        if (!t || t.free || !prefs.genius) { genius = { state: "off" }; geniusFor = -1; geniusLoading = false; return }
+        geniusFor = t.id
+        geniusLoading = true
+        library.requestGenius(t.id, !!force)
+    }
+    onLyricsModeChanged: if (lyricsMode && player.current && geniusFor !== player.current.id) loadGenius(false)
     // ---------- favourite excerpt ----------
     // One per song, marked on the lyrics screen; stored as "pref:excerpt:<id>"
     // = {"s": ms, "e": ms}. `excerptRev` re-reads it after a change.
@@ -325,12 +342,28 @@ Window {
         onPlaylistsChanged: { sidebar.playlists = JSON.parse(library.playlistsJson()); if (nav.page === "playlist") nav.refresh() }
         onLyricsReady: (trackId, json) => {
             // qint64 arrives as an object in JS; compare as numbers
-            if (player.current && player.current.id === Number(trackId)) { win.lyrics = JSON.parse(json); win.loadingLyrics = false }
+            if (player.current && player.current.id === Number(trackId)) {
+                win.lyrics = JSON.parse(json); win.loadingLyrics = false
+                // Match the Genius notes against these lines (cached: no new request).
+                if (win.lyricsMode) win.loadGenius(false)
+            }
             // Lyrics just fetched may reveal an explicit song: refresh its badge.
             var e = library.explicitOf(Number(trackId))
             if (e !== (Prefs.explicitOverride[Number(trackId)] !== undefined ? Prefs.explicitOverride[Number(trackId)] : -1)) Prefs.setExplicit(trackId, e)
         }
         onAnalysisReady: (trackId, json) => xf.store(Number(trackId), json)
+        onGeniusReady: (trackId, json) => {
+            if (Number(trackId) !== win.geniusFor) return
+            try { win.genius = JSON.parse(json) } catch (e) { win.genius = { state: "none" } }
+            win.geniusLoading = false
+        }
+        onKaraokeProgress: (trackId, p) => { if (player.current && player.current.id === Number(trackId)) win.karaokeProgress = p }
+        onKaraokeReady: (trackId, json) => {
+            var id = Number(trackId), o = JSON.parse(json)
+            var jobs = Object.assign({}, win.karaokeJobs); delete jobs[id]; win.karaokeJobs = jobs
+            if (o.error) { var e = Object.assign({}, win.karaokeErrors); e[id] = o.error; win.karaokeErrors = e }
+            else decks.addStems(id, o)
+        }
         onMediaCommand: (cmd, arg) => {
             var us = Number(arg)
             switch (cmd) {
@@ -387,6 +420,7 @@ Window {
             xf.prepare()
             win.lyrics = { kind: "none" }
             win.loadingLyrics = true
+            win.genius = { state: "off" }; win.geniusFor = -1
             library.requestLyrics(current.id)
             save()
         }
@@ -529,6 +563,14 @@ Window {
         gainFor: function (t) { return win.trackGain(t) }
         curve: win.prefs.xfcurve
         onRateApplied: (r) => library.mprisRate(r)
+        karaoke: win.karaoke
+        vocalLevel: Math.max(0, Math.min(1, Number(win.prefs.vocals) || 0))
+        onStemsNeeded: (t) => {
+            if (win.karaokeJobs[t.id] || win.karaokeErrors[t.id]) return
+            var j = Object.assign({}, win.karaokeJobs); j[t.id] = true; win.karaokeJobs = j
+            if (player.current && player.current.id === t.id) win.karaokeProgress = 0
+            library.prepareKaraoke(t.id)
+        }
         Component.onCompleted: library.mprisRate(Prefs.playbackRate)
         // A missing file or unreachable server: say so and move on, but don't
         // spin through a whole queue of broken tracks.
@@ -552,6 +594,16 @@ Window {
         }
     }
     readonly property MediaPlayer media: decks.active
+    // ---------- karaoke (voice removed, its volume on a slider) ----------
+    property bool karaoke: false
+    property var karaokeJobs: ({})      // track id → true while being split
+    property var karaokeErrors: ({})    // track id → "mono" | "remote" | "decode"
+    property real karaokeProgress: 0
+    // For the current song: "off", "preparing", "ready" or the error.
+    readonly property string karaokeState: !karaoke || !player.current ? "off"
+        : decks.stems[player.current.id] ? "ready"
+        : player.current.free ? "remote"
+        : win.karaokeErrors[player.current.id] || "preparing"
     readonly property bool debugXf: Qt.application.arguments.indexOf("--debug-transitions") >= 0
     Connections { target: decks.active; function onSeekableChanged() { decks.applyPendingSeek() } }
 
@@ -1407,6 +1459,17 @@ Window {
                     onExcerptCleared: (t) => win.setExcerpt(t, -1, -1)
                     onPlayExcerpt: excerptPlay.toggle()
                     onAddToPlaylist: (t, x, y) => { if (t && !t.free) trackMenu.openPlaylistsAt(t, x, y, sidebar.playlists, win.playlistsWith(t)) }
+                    karaoke: win.karaoke
+                    karaokeState: win.karaokeState
+                    karaokeProgress: win.karaokeProgress
+                    vocalLevel: decks.vocalLevel
+                    onKaraokeToggled: win.karaoke = !win.karaoke
+                    onVocalLevelMoved: (v) => win.setPref("vocals", Math.round(v * 100) / 100)
+                    genius: win.genius
+                    geniusLoading: win.geniusLoading
+                    onRefetchGenius: win.loadGenius(true)
+                    onOpenGeniusPrefs: { prefsDialog.page = "lyrics"; prefsDialog.open() }
+                    onOpenLink: (url) => Qt.openUrlExternally(url)
                     onRefetchLyrics: { if (!player.current) return; win.lyrics = { kind: "none" }; win.loadingLyrics = true; library.refetchLyrics(player.current.id) }
                 }
 

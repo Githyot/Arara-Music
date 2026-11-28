@@ -1,9 +1,12 @@
 #!/usr/bin/env python3
-"""Fake MusicBrainz + Wikidata + Wikipedia for testing the info pages offline.
+"""Fake MusicBrainz + Wikidata + Wikipedia + Genius for testing the info pages offline.
 
 Run:  python3 tools/mock_info_server.py 8099
 App:  ARARA_MB_URL=http://127.0.0.1:8099 ARARA_WIKIDATA_URL=http://127.0.0.1:8099 \
-      ARARA_WIKI_URL=http://127.0.0.1:8099 arara-music
+      ARARA_WIKI_URL=http://127.0.0.1:8099 ARARA_GENIUS_URL=http://127.0.0.1:8099 arara-music
+
+Genius: one made-up song, "Maré Alta" by "Banda Vento Sul" (lyrics in
+GENIUS_LRC below; write them next to a test track as "Maré Alta.lrc").
 
 Answers every search with a hit named after the query, so any (fictional)
 test library gets credits, a bio and a photo. All data here is made up.
@@ -23,6 +26,43 @@ def phrase(q, field):
     m = re.search(field + r':"((?:[^"\\]|\\.)*)"', q)
     return re.sub(r"\\(.)", r"\1", m.group(1)) if m else ""
 
+GENIUS_LRC = """[00:01.00]Acordei com o mar batendo na janela
+[00:05.00]O sal no café, a rede ainda amarela
+[00:09.00]Meu pai dizia que a maré não espera
+[00:13.00]Quem fica olhando o barco virar quimera
+[00:17.00]Maré alta, leva o que eu não disse
+[00:21.00]Devolve na areia tudo o que eu fugisse
+[00:25.00]Maré alta, me ensina a voltar
+[00:29.00]Que a casa da gente é onde o vento quer ficar
+[00:33.00]Vendi a jangada pra pagar a passagem
+[00:37.00]São Paulo cinza, nenhuma paisagem
+[00:41.00]Mas toda noite eu sonho com a vazante
+[00:45.00]E acordo salgado, igual um navegante
+[00:49.00]Maré alta, leva o que eu não disse
+[00:53.00]Devolve na areia tudo o que eu fugisse
+[00:57.00]Maré alta, me ensina a voltar
+[01:01.00]Que a casa da gente é onde o vento quer ficar
+"""
+GENIUS_SONG = {"id": 4242, "title": "Maré Alta", "url": "https://genius.com/Banda-vento-sul-mare-alta-lyrics",
+    "primary_artist": {"name": "Banda Vento Sul"}, "artist_names": "Banda Vento Sul",
+    "description": {"plain": "“Maré Alta” abre o segundo disco da Banda Vento Sul (fictícia, só para testes). "
+        "A letra conta a história de um filho de pescador que vende a jangada da família para tentar a vida em São Paulo "
+        "e passa a sonhar todas as noites com o mar.\n\nSegundo o vocalista, a maré é uma metáfora para tudo o que a gente "
+        "deixa para trás: ela leva embora, mas sempre devolve alguma coisa na areia."}}
+GENIUS_NOTES = [
+    ("Meu pai dizia que a maré não espera\nQuem fica olhando o barco virar quimera",
+     "Ditado comum entre pescadores do litoral: quem demora a sair perde a maré boa. “Quimera” aqui é o sonho que nunca se realiza — "
+     "o pai avisa que ficar só sonhando faz o barco (e a vida) passar.", True, 31),
+    ("Maré alta, leva o que eu não disse\nDevolve na areia tudo o que eu fugisse",
+     "O refrão pede que o mar leve as palavras não ditas ao pai e devolva, como o mar devolve objetos à praia, tudo aquilo de que o narrador fugiu. "
+     "É o coração da música: partir não apaga o que ficou.", False, 18),
+    ("Vendi a jangada pra pagar a passagem",
+     "A jangada era o sustento da família. Vendê-la é cortar o último laço com a vida de pescador — "
+     "uma imagem forte da migração do Nordeste para o Sudeste.", False, 12),
+    ("E acordo salgado, igual um navegante",
+     "“Salgado” tem duplo sentido: o gosto do mar que ele sente nos sonhos e as lágrimas de quem acorda longe de casa.", False, 7),
+]
+
 class H(BaseHTTPRequestHandler):
     def log_message(self, *a): pass
     def send(self, obj, ctype="application/json"):
@@ -33,6 +73,20 @@ class H(BaseHTTPRequestHandler):
         if self.path.startswith("/ws/2/"):
             import time; sys.stderr.write(f"{time.time():.3f} {self.path[:90]}\n"); sys.stderr.flush()
         u = urlparse(self.path); q = parse_qs(u.query).get("query", [""])[0]; p = u.path
+        # ---- Genius ----
+        if p in ("/search", "/songs/4242", "/referents"):
+            if self.headers.get("Authorization", "") in ("", "Bearer ", "Bearer errado"):
+                self.send_response(401); self.end_headers(); return
+            if p == "/search":
+                text = parse_qs(u.query).get("q", [""])[0].lower()
+                hits = [{"type": "song", "result": GENIUS_SONG}] if "maré alta" in text or "mare alta" in text else []
+                return self.send({"meta": {"status": 200}, "response": {"hits": hits}})
+            if p == "/songs/4242":
+                return self.send({"meta": {"status": 200}, "response": {"song": GENIUS_SONG}})
+            page = int(parse_qs(u.query).get("page", ["1"])[0])
+            refs = [] if page > 1 else [{"fragment": f, "classification": "accepted",
+                "annotations": [{"body": {"plain": t}, "verified": v, "votes_total": n}]} for f, t, v, n in GENIUS_NOTES]
+            return self.send({"meta": {"status": 200}, "response": {"referents": refs}})
         if p == "/ws/2/artist/" and "tag:" in q:
             # "Similares": artists filed under a tag (made-up names, one already in the test library).
             t = phrase(q, "tag"); area = phrase(q, "area")
