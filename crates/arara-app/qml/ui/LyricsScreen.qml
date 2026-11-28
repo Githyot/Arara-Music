@@ -46,6 +46,16 @@ Item {
     signal loopSet(real s, real e)
     signal stopLoop()
     signal menuRequested(var track, real x, real y)
+    // Play queue, shown in place of the lyrics by the "Fila" button.
+    property var queue: []
+    property int queueIndex: -1
+    property bool autoplay: false
+    property bool showQueue: false
+    signal jump(int index)
+    signal removeAt(int index)
+    signal moveItem(int from, int to)
+    signal autoplayToggled(bool on)
+    onVisibleChanged: if (!visible) showQueue = false
 
     // Marking a new excerpt: "" (off), "start", then "end". A line of the
     // lyrics, or the current position, gives each point.
@@ -56,7 +66,7 @@ Item {
     property real pendingS: -1
     property real pendingSEnd: -1
     onTrackChanged: marking = ""
-    function startMarking(purpose) { markPurpose = purpose || "excerpt"; pendingS = -1; pendingSEnd = -1; marking = "start" }
+    function startMarking(purpose) { showQueue = false; markPurpose = purpose || "excerpt"; pendingS = -1; pendingSEnd = -1; marking = "start" }
     // t: where the picked point starts; e: where its line ends (same as t for
     // the current position).
     function pick(t, e) {
@@ -80,6 +90,16 @@ Item {
     readonly property real stage: Math.min(width, 1400)
     readonly property real pad: wide ? (width - stage) / 2 : 0
     clip: true
+
+    // Swallows every click, hover and scroll that no control on this screen
+    // takes, so nothing reaches the page hidden underneath (before, a click
+    // beside a button opened an album or playlist of that page).
+    MouseArea {
+        anchors.fill: parent
+        hoverEnabled: true
+        acceptedButtons: Qt.AllButtons
+        onWheel: (wheel) => wheel.accepted = true
+    }
 
     // ---- backdrop: gradient of the cover's colours + the blurred cover on top ----
     Rectangle {
@@ -111,15 +131,24 @@ Item {
         id: left
         x: ls.pad
         width: ls.wide ? Math.min(500, ls.stage * 0.42) : parent.width
-        height: ls.wide ? parent.height : Math.min(parent.height * 0.55, 470)
+        // Narrow windows: as tall as its content, so the lyrics below never
+        // cover the buttons (they used to take the clicks meant for them).
+        height: ls.wide ? parent.height : leftCol.implicitHeight + 32
         Column {
             id: leftCol
             anchors.centerIn: parent
+            // The loop chip at the bottom grows the column downwards only, so
+            // the cover and buttons stay where they were.
+            anchors.verticalCenterOffset: ls.wide && loopChip.visible ? (loopChip.height + spacing) / 2 : 0
             width: Math.min(left.width - 64, 380)
             spacing: 14
             MotionCover {
-                visible: ls.wide || left.height > 380
-                width: Math.min(parent.width, ls.wide ? ls.height - 330 : left.height - 230); height: width
+                // Room left for the cover once text and controls are placed
+                // (narrow: the top part may take up to 60% of the screen).
+                readonly property real room: ls.wide ? ls.height - 330
+                    : ls.height * 0.6 - 32 - titleBlock.height - lsControls.height - btnRow.height - 3 * leftCol.spacing
+                visible: ls.wide || room >= 120
+                width: Math.max(0, Math.min(parent.width, room)); height: width
                 anchors.horizontalCenter: parent.horizontalCenter
                 decode: 640
                 source: ls.track ? ls.track.coverBig : ""
@@ -127,14 +156,15 @@ Item {
                 active: ls.visible
             }
             Column {
+                id: titleBlock
                 width: parent.width; spacing: 2
                 Row {
                     anchors.horizontalCenter: parent.horizontalCenter
                     spacing: 8
-                    Text {
+                    // One line that slides when too long, so nothing below moves.
+                    MarqueeText {
                         id: lsTitle
                         width: Math.min(implicitWidth, leftCol.width - (lsE.visible ? lsE.width + 8 : 0))
-                        elide: Text.ElideRight
                         text: ls.track ? ls.track.title : ""
                         color: "white"; font.family: Theme.font; font.pointSize: Theme.headingSize + 1; font.weight: Theme.headingWeight
                     }
@@ -143,6 +173,7 @@ Item {
                 // "Artist — Album": each name is a link to its page, like in the side panel.
                 Row {
                     id: links
+                    height: sep.implicitHeight
                     readonly property string artist: ls.track ? ls.track.artist || "" : ""
                     readonly property string album: ls.track ? ls.track.album || "" : ""
                     readonly property real room: leftCol.width - (sep.visible ? sep.implicitWidth : 0)
@@ -168,6 +199,7 @@ Item {
                 }
             }
             PlayerControls {
+                id: lsControls
                 width: parent.width
                 onDark: true
                 playing: ls.playing; position: ls.position; duration: ls.duration
@@ -181,6 +213,7 @@ Item {
                 onVolumeMoved: (v) => ls.volumeMoved(v)
             }
             Row {
+                id: btnRow
                 anchors.horizontalCenter: parent.horizontalCenter
                 spacing: 10
                 visible: ls.track !== null
@@ -204,9 +237,18 @@ Item {
                     color: hovered ? Qt.rgba(1, 1, 1, 0.2) : Qt.rgba(1, 1, 1, 0.1)
                     onClicked: ls.study()
                 }
+                // Fila: the queue takes the place of the lyrics (click again to go back).
+                FlatButton {
+                    icon: "queue"; circular: true; iconColor: "white"
+                    tip: ls.showQueue ? "Voltar à letra" : "Fila"
+                    checked: ls.showQueue
+                    color: ls.showQueue ? Qt.rgba(1, 1, 1, hovered ? 0.4 : 0.32) : hovered ? Qt.rgba(1, 1, 1, 0.2) : Qt.rgba(1, 1, 1, 0.1)
+                    onClicked: ls.showQueue = !ls.showQueue
+                }
                 FlatButton {
                     id: plBtn
-                    icon: "playlist"; circular: true; iconColor: "white"
+                    icon: "playlist-add"; circular: true; iconColor: "white"
+                    tip: "Adicionar a uma playlist"
                     color: hovered ? Qt.rgba(1, 1, 1, 0.2) : Qt.rgba(1, 1, 1, 0.1)
                     onClicked: { var p = plBtn.mapToItem(null, 0, plBtn.height); ls.addToPlaylist(ls.track, p.x, p.y) }
                 }
@@ -219,6 +261,7 @@ Item {
             }
             // While a part repeats: what it is, and a way out.
             Rectangle {
+                id: loopChip
                 visible: ls.loopRange !== null
                 anchors.horizontalCenter: parent.horizontalCenter
                 width: loopRow.implicitWidth + 20; height: 36; radius: 18
@@ -247,6 +290,7 @@ Item {
 
     // ---- right: lyrics ----
     LyricsView {
+        visible: !ls.showQueue
         x: ls.wide ? ls.pad + left.width : 0
         y: ls.wide ? 0 : left.height
         width: ls.wide ? ls.stage - left.width - 24 : parent.width
@@ -265,6 +309,63 @@ Item {
         markFrom: ls.marking === "end" ? ls.pendingS : ls.marking !== "" ? -1 : ls.loopRange ? ls.loopRange.s : ls.excerpt ? ls.excerpt.s : -1
         markTo: ls.marking !== "" ? -1 : ls.loopRange ? ls.loopRange.e : ls.excerpt ? ls.excerpt.e : -1
         onPicked: (t, e) => ls.pick(t, e)
+    }
+
+    // ---- right, instead of the lyrics: the play queue ----
+    Item {
+        id: queueBox
+        visible: ls.showQueue
+        x: ls.wide ? ls.pad + left.width : 0
+        y: ls.wide ? 56 : left.height
+        width: ls.wide ? ls.stage - left.width - 24 : parent.width
+        height: ls.wide ? parent.height - 56 : parent.height - left.height
+        Item {
+            id: qHead
+            anchors { left: parent.left; right: parent.right; top: parent.top; leftMargin: 12; rightMargin: 16 }
+            height: 40
+            FlatButton {
+                id: qBack
+                anchors { left: parent.left; verticalCenter: parent.verticalCenter }
+                icon: "back"; circular: true; iconColor: "white"; tip: "Voltar à letra"
+                onClicked: ls.showQueue = false
+            }
+            Text {
+                anchors { left: qBack.right; leftMargin: 8; verticalCenter: parent.verticalCenter }
+                text: "Fila"; color: "white"
+                font.family: Theme.displayFont; font.pointSize: Theme.headingSize; font.weight: Theme.headingWeight
+            }
+            Text {
+                anchors { right: parent.right; verticalCenter: parent.verticalCenter }
+                text: ls.queue.length + (ls.queue.length === 1 ? " música" : " músicas")
+                color: Qt.rgba(1, 1, 1, 0.7); font.family: Theme.font; font.pointSize: Theme.fontSize - 1
+            }
+        }
+        Item {
+            id: qAuto
+            anchors { left: parent.left; right: parent.right; top: qHead.bottom; leftMargin: 20; rightMargin: 16 }
+            height: 56
+            Column {
+                anchors { left: parent.left; right: qSw.left; rightMargin: 12; verticalCenter: parent.verticalCenter }
+                Text { text: "Reprodução automática"; color: "white"; font.family: Theme.font; font.pointSize: Theme.fontSize; font.weight: Font.DemiBold }
+                Text { width: parent.width; wrapMode: Text.Wrap; text: "Quando a fila acabar, continua com músicas parecidas"; color: Qt.rgba(1, 1, 1, 0.7); font.family: Theme.font; font.pointSize: Theme.fontSize - 2 }
+            }
+            Toggle {
+                id: qSw
+                anchors { right: parent.right; verticalCenter: parent.verticalCenter }
+                checked: ls.autoplay
+                onToggled: ls.autoplayToggled(!ls.autoplay)
+            }
+        }
+        QueueView {
+            anchors { left: parent.left; right: parent.right; top: qAuto.bottom; bottom: parent.bottom }
+            side: 8
+            onDark: true
+            queue: ls.queue
+            current: ls.queueIndex
+            onJump: (i) => ls.jump(i)
+            onRemoveAt: (i) => ls.removeAt(i)
+            onMoveItem: (f, t) => ls.moveItem(f, t)
+        }
     }
 
     // Marking bar: what to do next, over the top of the lyrics.

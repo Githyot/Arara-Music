@@ -35,6 +35,7 @@
     <file alias="icons/pause.svg">qml/style/icons/pause.svg</file>
     <file alias="icons/play.svg">qml/style/icons/play.svg</file>
     <file alias="icons/playlist.svg">qml/style/icons/playlist.svg</file>
+    <file alias="icons/playlist-add.svg">qml/style/icons/playlist-add.svg</file>
     <file alias="icons/prev.svg">qml/style/icons/prev.svg</file>
     <file alias="icons/queue.svg">qml/style/icons/queue.svg</file>
     <file alias="icons/recent.svg">qml/style/icons/recent.svg</file>

@@ -5,7 +5,7 @@
 %{!?_metainfodir:%global _metainfodir %{_datadir}/metainfo}
 
 Name:           arara-music
-Version:        0.7.47
+Version:        0.7.48
 Release:        1%{?dist}
 Summary:        Player de música leve para GNOME, com letras sincronizadas
 License:        GPL-3.0-or-later
@@ -48,6 +48,9 @@ install -Dm644 %{_sourcedir}/LICENSE %{buildroot}%{_datadir}/licenses/%{name}/LI
 %{_datadir}/icons/hicolor/scalable/apps/io.github.Githyot.AraraMusic.svg
 
 %changelog
+* Sat Nov 28 2026 Arara Music <noreply@anthropic.com> - 0.7.48-1
+- Tela da letra: cliques não atravessam mais para a página de baixo, botão Fila mostra a fila no lugar da letra e o botão de playlist ganhou ícone próprio; painel do player e tela da letra com título em uma linha (rola quando é longo), botões sempre no mesmo lugar
+
 * Fri Nov 27 2026 Arara Music <noreply@anthropic.com> - 0.7.47-1
 - Versão única com a 0.7.45 (busca pela letra) e a 0.7.46 (aviso de música já na playlist)
 

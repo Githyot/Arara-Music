@@ -1361,6 +1361,8 @@ Window {
                     id: lyricsScreen
                     anchors.fill: parent
                     z: 5
+                    // While fading out it no longer takes clicks.
+                    enabled: win.lyricsMode
                     // fade + slight zoom in/out instead of popping
                     visible: opacity > 0
                     opacity: win.lyricsMode ? 1 : 0
@@ -1395,6 +1397,12 @@ Window {
                     onLoopSet: (s, e) => win.startLoop(s, e)
                     onStopLoop: win.stopLoop()
                     onMenuRequested: (t, x, y) => win.onTrackMenu(t, x, y)
+                    queue: player.queue; queueIndex: player.index
+                    autoplay: win.autoplay
+                    onJump: (i) => player.jump(i)
+                    onRemoveAt: (i) => player.removeAt(i)
+                    onMoveItem: (f, t) => player.move(f, t)
+                    onAutoplayToggled: (on) => win.setPref("autoplay", on)
                     onExcerptSet: (t, s, e) => win.setExcerpt(t, s, e)
                     onExcerptCleared: (t) => win.setExcerpt(t, -1, -1)
                     onPlayExcerpt: excerptPlay.toggle()
