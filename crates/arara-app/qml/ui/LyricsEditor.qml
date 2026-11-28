@@ -36,60 +36,83 @@ Rectangle {
     color: Theme.windowBg
     focus: visible
 
+    // timings that aren't a sung line: empty LRC lines (instrumental breaks)
+    property var gaps: []
+    property var gapsBase: null
+    property int estimated: 0           // lines saved with an estimated time (last save)
+
     function openWith(t, lyrics) {
         track = t; saved = false; publishing = false; step = "text"; cursor = 0
-        shiftBase = null; shiftTotal = 0
+        shiftBase = null; shiftTotal = 0; gapsBase = null; estimated = 0
         sidecar.checked = saveBeside
-        if (lyrics.kind === "synced") {
-            lines = lyrics.lines.filter(function (l) { return l.text !== "" }).map(function (l) { return { text: l.text, t: l.t } })
+        if (lyrics && lyrics.kind === "synced") {
+            // word timings (karaoke LRC) are kept relative to the line start, so
+            // shifting or re-stamping a line moves its words along with it
+            lines = lyrics.lines.filter(function (l) { return l.text !== "" }).map(function (l) {
+                return { text: l.text, t: l.t, w: (l.w || []).map(function (w) { return [w[0] - l.t, w[1] - l.t, w[2]] }) }
+            })
+            gaps = lyrics.lines.filter(function (l) { return l.text === "" && l.t > 0 }).map(function (l) { return l.t })
             editor.text = lines.map(function (l) { return l.text }).join("\n")
         } else {
-            editor.text = lyrics.kind === "plain" ? lyrics.text : ""
-            lines = []
+            editor.text = lyrics && lyrics.kind === "plain" ? lyrics.text : ""
+            lines = []; gaps = []
         }
         visible = true
         editor.forceActiveFocus()
     }
-    function toSync() {
+    // the lines typed in step 1, each keeping the time it had. Repeated lines
+    // (a chorus) are matched in order, so every repetition keeps its own time.
+    function linesFromText() {
         var old = {}
-        lines.forEach(function (l) { old[l.text] = old[l.text] || l.t })
-        var used = {}
-        lines = editor.text.split("\n").map(function (s) { return s.trim() }).filter(function (s) { return s !== "" })
-            .map(function (s) { var t = (old[s] !== undefined && !used[s]) ? old[s] : -1; used[s] = true; return { text: s, t: t } })
+        lines.forEach(function (l) { (old[l.text] = old[l.text] || []).push(l) })
+        return editor.text.split("\n").map(function (s) { return s.trim() }).filter(function (s) { return s !== "" })
+            .map(function (s) {
+                var o = old[s] && old[s].length ? old[s].shift() : null
+                return o ? { text: s, t: o.t, w: o.w || [] } : { text: s, t: -1, w: [] }
+            })
+    }
+    function toSync() {
+        if (step !== "sync") lines = linesFromText()
         cursor = Math.max(0, lines.findIndex(function (l) { return l.t < 0 }))
-        shiftBase = null; shiftTotal = 0
+        shiftBase = null; shiftTotal = 0; gapsBase = null
         step = "sync"
         ed.forceActiveFocus()
     }
     // move every stamped line by ms (negative = earlier); lines can't go below 0 s
     function shiftAll(ms) {
         if (!lines.some(function (l) { return l.t >= 0 })) return
-        if (!shiftBase) { shiftBase = lines.map(function (l) { return { text: l.text, t: l.t } }); shiftTotal = 0 }
+        if (!shiftBase) {
+            shiftBase = lines.map(function (l) { return { text: l.text, t: l.t, w: l.w || [] } }); shiftTotal = 0
+            gapsBase = gaps.slice()
+        }
         shiftTotal += Math.round(ms)
         var d = shiftTotal
-        lines = shiftBase.map(function (l) { return { text: l.text, t: l.t < 0 ? -1 : Math.max(0, l.t + d) } })
+        lines = shiftBase.map(function (l) { return { text: l.text, t: l.t < 0 ? -1 : Math.max(0, l.t + d), w: l.w } })
+        gaps = gapsBase.map(function (g) { return Math.max(0, g + d) })
         saved = false
     }
     function resetShift() {
         if (!shiftBase) return
         lines = shiftBase; shiftBase = null; shiftTotal = 0
+        if (gapsBase) gaps = gapsBase
+        gapsBase = null
     }
     // a manual stamp/undo starts from the shifted times
-    function keepShift() { shiftBase = null; shiftTotal = 0 }
+    function keepShift() { shiftBase = null; shiftTotal = 0; gapsBase = null }
     function fmtShift(ms) {
         return (ms > 0 ? "+" : ms < 0 ? "−" : "") + (Math.abs(ms) / 1000).toFixed(2).replace(".", ",") + " s"
     }
     function mark() {
         if (cursor >= lines.length) return
         keepShift()
-        var l = lines.slice(); l[cursor] = { text: l[cursor].text, t: Math.round(position) }; lines = l
+        var l = lines.slice(); l[cursor] = { text: l[cursor].text, t: Math.round(position), w: l[cursor].w || [] }; lines = l
         cursor++; list.positionViewAtIndex(Math.min(cursor, lines.length - 1), ListView.Center)
     }
     function undo() {
         if (cursor <= 0) return
         keepShift()
         cursor--
-        var l = lines.slice(); l[cursor] = { text: l[cursor].text, t: -1 }; lines = l
+        var l = lines.slice(); l[cursor] = { text: l[cursor].text, t: -1, w: l[cursor].w || [] }; lines = l
         seek(Math.max(0, cursor > 0 ? lines[cursor - 1].t : 0))
     }
     readonly property bool allStamped: lines.length > 0 && lines.every(function (l) { return l.t >= 0 })
@@ -98,13 +121,46 @@ Rectangle {
         var s = Math.floor(ms / 1000), cs = Math.floor((ms % 1000) / 10)
         return ("0" + Math.floor(s / 60)).slice(-2) + ":" + ("0" + s % 60).slice(-2) + "." + ("0" + cs).slice(-2)
     }
-    function lrc() {
-        var sorted = lines.slice().sort(function (a, b) { return a.t - b.t })
-        return sorted.map(function (l) { return "[" + fmt(l.t) + "]" + l.text }).join("\n") + "\n"
+    // every line with a time: unstamped ones get one estimated between their
+    // neighbours, so a half-synced lyric is never saved as plain text
+    function timed(src) {
+        var out = src.map(function (l) { return { text: l.text, t: l.t, w: l.w || [] } })
+        var n = out.length, i = 0
+        while (i < n) {
+            if (out[i].t >= 0) { i++; continue }
+            var j = i; while (j < n && out[j].t < 0) j++
+            var a = i > 0 ? out[i - 1].t : 0
+            var b = j < n ? out[j].t : -1
+            var stepMs = b >= 0 ? (b - a) / (j - i + 1) : 3000
+            for (var k = i; k < j; k++) out[k].t = Math.round(a + stepMs * (k - i + 1))
+            i = j
+        }
+        return out
+    }
+    function lrcLine(l) {
+        if (!l.w || !l.w.length) return "[" + fmt(l.t) + "]" + l.text
+        var s = "[" + fmt(l.t) + "]"
+        l.w.forEach(function (w) { s += "<" + fmt(Math.max(0, l.t + w[0])) + ">" + w[2] })
+        var last = l.w[l.w.length - 1]
+        if (last[1] > last[0]) s += "<" + fmt(Math.max(0, l.t + last[1])) + ">"
+        return s
+    }
+    function lrc(src) {
+        var all = (src || lines).map(function (l) { return { t: l.t, s: lrcLine(l) } })
+            .concat(gaps.map(function (g) { return { t: g, s: "[" + fmt(g) + "]" } }))
+        all.sort(function (a, b) { return a.t - b.t })
+        return all.map(function (x) { return x.s }).join("\n") + "\n"
     }
     function doSave() {
-        if (step === "sync" && allStamped) save(lrc(), true, sidecar.checked)
-        else save(step === "sync" ? lines.map(function (l) { return l.text }).join("\n") : editor.text, false, sidecar.checked)
+        var src = step === "sync" ? lines : linesFromText()
+        if (src.some(function (l) { return l.t >= 0 })) {
+            estimated = src.filter(function (l) { return l.t < 0 }).length
+            save(lrc(timed(src)), true, sidecar.checked)
+        } else {
+            estimated = 0
+            save(step === "sync" ? src.map(function (l) { return l.text }).join("\n") : editor.text, false, sidecar.checked)
+        }
+        if (step !== "sync") lines = src
         saved = true
     }
 

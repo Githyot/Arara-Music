@@ -1585,7 +1585,10 @@ Window {
         onTogglePlay: playerBar.toggle()
         onSave: (text, synced, sidecar) => {
             library.saveLyrics(track.id, text, synced, sidecar)
-            toast.show(synced ? "Letra sincronizada salva" : "Letra salva")
+            toast.show(!synced ? "Letra salva"
+                       : lyricsEditor.estimated === 1 ? "Letra sincronizada salva (1 linha sem tempo ganhou um tempo estimado)"
+                       : lyricsEditor.estimated > 1 ? "Letra sincronizada salva (" + lyricsEditor.estimated + " linhas sem tempo ganharam um tempo estimado)"
+                       : "Letra sincronizada salva")
         }
         onPublish: library.publishLyrics(track.id)
         onClose: visible = false
@@ -1641,8 +1644,8 @@ Window {
         }
         onEditLyrics: (t) => {
             var cur = player.current && player.current.id === t.id
-            var txt = library.lyricsText(t.id)
-            lyricsEditor.openWith(t, cur ? win.lyrics : txt ? { kind: "plain", text: txt } : { kind: "none" })
+            // the stored lyrics keep their timings (lyricsText would be plain text)
+            lyricsEditor.openWith(t, cur && win.lyrics && win.lyrics.kind !== "none" ? win.lyrics : JSON.parse(library.lyricsJson(t.id)))
         }
         onShowInFolder: (t) => { if (!library.showInFolder(t.id)) toast.show("Não foi possível abrir a pasta") }
     }

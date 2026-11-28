@@ -534,6 +534,11 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "lyricsText"]
         fn lyrics_text(self: &Library, track_id: i64) -> QString;
+        /// The stored lyrics with their timings (same JSON as lyricsReady), for the
+        /// editor: editing a song that isn't playing must not lose the sync.
+        #[qinvokable]
+        #[cxx_name = "lyricsJson"]
+        fn lyrics_json(self: &Library, track_id: i64) -> QString;
         /// What the "Editar informações" dialog shows for one song (library data only).
         #[qinvokable]
         #[cxx_name = "editableJson"]
@@ -2059,6 +2064,17 @@ impl qobject::Library {
             Some((_, None, Some(plain))) => qs(&plain),
             _ => qs(""),
         }
+    }
+
+    pub fn lyrics_json(&self, track_id: i64) -> QString {
+        let Some(db) = &self.db else { return qs(&lyrics_to_json(lyrics::Lyrics::None)) };
+        let dur = db.track(track_id).ok().flatten().map(|t| t.duration_ms as u64);
+        let res = match db.cached_lyrics(track_id).ok().flatten() {
+            Some((_, Some(synced), _)) if !synced.trim().is_empty() => lyrics::Lyrics::Synced(lyrics::parse_lrc(&synced, dur)),
+            Some((_, _, Some(plain))) if !plain.trim().is_empty() => lyrics::Lyrics::Plain(plain),
+            _ => lyrics::Lyrics::None,
+        };
+        qs(&lyrics_to_json(res))
     }
 
     pub fn request_analysis(self: Pin<&mut Self>, track_id: i64) {
