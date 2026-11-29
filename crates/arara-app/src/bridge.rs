@@ -212,6 +212,11 @@ pub mod qobject {
         #[cxx_name = "deletePlaylist"]
         fn delete_playlist(self: Pin<&mut Library>, playlist_id: i64);
 
+        /// `{ "<playlist id>": times }` for the playlists that already hold this song.
+        #[qinvokable]
+        #[cxx_name = "playlistsWithTrackJson"]
+        fn playlists_with_track_json(self: &Library, track_id: i64) -> QString;
+
         /// `track_ids_json` is a JSON array of ids.
         #[qinvokable]
         #[cxx_name = "addToPlaylist"]
@@ -240,12 +245,30 @@ pub mod qobject {
         #[cxx_name = "requestLyrics"]
         fn request_lyrics(self: Pin<&mut Library>, track_id: i64);
 
+        /// What the lyrics mean, from Genius (About text + annotations, cached);
+        /// answers with `geniusReady`. `force` asks Genius again.
+        #[qinvokable]
+        #[cxx_name = "requestGenius"]
+        fn request_genius(self: Pin<&mut Library>, track_id: i64, force: bool);
+
+        /// `{"state": "ok"|"none"|"notoken"|"auth"|"offline"|"off", ...}`; with
+        /// "ok": about, url, notes [{fragment, text, verified, lines: [index]}].
+        #[qsignal]
+        #[cxx_name = "geniusReady"]
+        fn genius_ready(self: Pin<&mut Library>, track_id: i64, json: QString);
+
         /// Transition analysis (silence, fades, loudness, tempo) on a worker
         /// thread, cached in the database; answers with `analysisReady`
         /// ("null" for remote tracks or undecodable files).
         #[qinvokable]
         #[cxx_name = "requestAnalysis"]
         fn request_analysis(self: Pin<&mut Library>, track_id: i64);
+
+        /// Karaoke: split a song into instrumental + voice (cached) on a worker
+        /// thread; answers with `karaokeProgress` and `karaokeReady`.
+        #[qinvokable]
+        #[cxx_name = "prepareKaraoke"]
+        fn prepare_karaoke(self: Pin<&mut Library>, track_id: i64);
 
         /// Forget the stored lyrics (wrong version, unsynced) and look them up again.
         #[qinvokable]
@@ -511,6 +534,11 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "lyricsText"]
         fn lyrics_text(self: &Library, track_id: i64) -> QString;
+        /// The stored lyrics with their timings (same JSON as lyricsReady), for the
+        /// editor: editing a song that isn't playing must not lose the sync.
+        #[qinvokable]
+        #[cxx_name = "lyricsJson"]
+        fn lyrics_json(self: &Library, track_id: i64) -> QString;
         /// What the "Editar informações" dialog shows for one song (library data only).
         #[qinvokable]
         #[cxx_name = "editableJson"]
@@ -534,6 +562,16 @@ pub mod qobject {
         #[cxx_name = "trackEdited"]
         fn track_edited(self: Pin<&mut Library>, track_id: i64, json: QString);
 
+        /// 0..1 while a song is being split for karaoke.
+        #[qsignal]
+        #[cxx_name = "karaokeProgress"]
+        fn karaoke_progress(self: Pin<&mut Library>, track_id: i64, progress: f64);
+
+        /// `json`: {inst, voc} (file URLs) or {error: "mono" | "remote" | "decode"}.
+        #[qsignal]
+        #[cxx_name = "karaokeReady"]
+        fn karaoke_ready(self: Pin<&mut Library>, track_id: i64, json: QString);
+
         #[qsignal]
         #[cxx_name = "analysisReady"]
         fn analysis_ready(self: Pin<&mut Library>, track_id: i64, json: QString);
@@ -554,7 +592,7 @@ use core::pin::Pin;
 use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::QString;
 use serde_json::json;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 pub struct LibraryRust {
     scanning: bool,
@@ -726,6 +764,15 @@ impl qobject::Library {
         // (the writer lock makes this wait for the local scan).
         crate::watchdog::step("sincronizando servidores");
         self.as_mut().sync_servers(-1);
+        // Search by lyrics: index the lyrics saved before 0.7.45 (once), off the UI thread.
+        let db_path = self.db_path.clone();
+        std::thread::spawn(move || {
+            if let Ok(n) = Db::open(&db_path).and_then(|db| db.index_lyrics_backlog()) {
+                if n > 0 {
+                    log::info!("lyrics search: indexed {n} saved lyrics");
+                }
+            }
+        });
         crate::watchdog::step("pronto");
     }
 
@@ -1341,6 +1388,17 @@ impl qobject::Library {
         self.tracks_to_json(db.playlist_tracks(playlist_id))
     }
 
+    pub fn playlists_with_track_json(&self, track_id: i64) -> QString {
+        let Some(db) = &self.db else { return qs("{}") };
+        let m: serde_json::Map<String, serde_json::Value> = db
+            .playlists_with_track(track_id)
+            .unwrap_or_default()
+            .into_iter()
+            .map(|(p, n)| (p.to_string(), json!(n)))
+            .collect();
+        qs(&serde_json::to_string(&m).unwrap())
+    }
+
     pub fn create_playlist(mut self: Pin<&mut Self>, name: &QString) -> i64 {
         let id = self.db.as_ref().and_then(|db| db.create_playlist(&name.to_string()).ok()).unwrap_or(-1);
         self.as_mut().playlists_changed();
@@ -1422,7 +1480,7 @@ impl qobject::Library {
 
     pub fn refetch_lyrics(self: Pin<&mut Self>, track_id: i64) {
         if let Some(db) = self.db.as_ref() {
-            let _ = db.conn.execute("DELETE FROM lyrics WHERE track_id=?1", [track_id]);
+            let _ = db.delete_lyrics(track_id);
         }
         self.request_lyrics(track_id);
     }
@@ -2008,6 +2066,17 @@ impl qobject::Library {
         }
     }
 
+    pub fn lyrics_json(&self, track_id: i64) -> QString {
+        let Some(db) = &self.db else { return qs(&lyrics_to_json(lyrics::Lyrics::None)) };
+        let dur = db.track(track_id).ok().flatten().map(|t| t.duration_ms as u64);
+        let res = match db.cached_lyrics(track_id).ok().flatten() {
+            Some((_, Some(synced), _)) if !synced.trim().is_empty() => lyrics::Lyrics::Synced(lyrics::parse_lrc(&synced, dur)),
+            Some((_, _, Some(plain))) if !plain.trim().is_empty() => lyrics::Lyrics::Plain(plain),
+            _ => lyrics::Lyrics::None,
+        };
+        qs(&lyrics_to_json(res))
+    }
+
     pub fn request_analysis(self: Pin<&mut Self>, track_id: i64) {
         let qt = self.qt_thread();
         let db_path = self.db_path.clone();
@@ -2018,6 +2087,117 @@ impl qobject::Library {
             let res = Db::open(&db_path).ok().and_then(|db| arara_core::analysis::cached_or_analyze(&db, track_id));
             let s = res.map(|a| serde_json::to_string(&a).unwrap_or_else(|_| "null".into())).unwrap_or_else(|| "null".into());
             let _ = qt.queue(move |o| o.analysis_ready(track_id, qs(&s)));
+        });
+    }
+
+    pub fn prepare_karaoke(self: Pin<&mut Self>, track_id: i64) {
+        let qt = self.qt_thread();
+        let db_path = self.db_path.clone();
+        let cache = self.covers_dir.parent().map(|p| p.join("karaoke")).unwrap_or_else(|| self.covers_dir.join("karaoke"));
+        // One split at a time (the current song first, then the next one).
+        static BUSY: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        std::thread::spawn(move || {
+            let _g = BUSY.lock();
+            let row: Option<(String, i64)> = Db::open(&db_path).ok().and_then(|db| {
+                db.conn.query_row("SELECT path, mtime FROM tracks WHERE id=?1", [track_id], |r| Ok((r.get(0)?, r.get(1)?))).ok()
+            });
+            let json = match row {
+                None => serde_json::json!({ "error": "decode" }),
+                Some((path, _)) if path.starts_with(remote::PREFIX) => serde_json::json!({ "error": "remote" }),
+                Some((path, mtime)) => {
+                    let q = qt.clone();
+                    let mut progress = move |p: f32| {
+                        let _ = q.queue(move |o| o.karaoke_progress(track_id, p as f64));
+                    };
+                    // ~85 MB per 4-minute song; keep about the last dozen songs
+                    match arara_core::karaoke::cached_or_split(&cache, track_id, mtime, Path::new(&path), 1 << 30, &mut progress) {
+                        Ok(st) => serde_json::json!({
+                            "inst": remote::file_url(&st.instrumental.to_string_lossy()),
+                            "voc": remote::file_url(&st.vocals.to_string_lossy()),
+                        }),
+                        Err(arara_core::karaoke::KaraokeError::Mono) => serde_json::json!({ "error": "mono" }),
+                        Err(e) => {
+                            log::warn!("karaoke split of {path}: {e}");
+                            serde_json::json!({ "error": "decode" })
+                        }
+                    }
+                }
+            };
+            let s = json.to_string();
+            let _ = qt.queue(move |o| o.karaoke_ready(track_id, qs(&s)));
+        });
+    }
+
+    pub fn request_genius(self: Pin<&mut Self>, track_id: i64, force: bool) {
+        let qt = self.qt_thread();
+        let pref = |k: &str| self.db.as_ref().and_then(|d| d.get_kv(k).ok().flatten());
+        let token = std::env::var("ARARA_GENIUS_TOKEN").ok().or_else(|| pref("pref:geniustoken")).unwrap_or_default().trim().to_owned();
+        let on = pref("pref:genius").map_or(true, |v| v != "0");
+        // Genius has its own switch: "Buscar informações online" (MusicBrainz) doesn't turn it off.
+        let online = std::env::var("ARARA_OFFLINE").is_err();
+        // 0.7.50 could remember wrong misses: answers are kept under a new name.
+        const KIND: &str = "genius2";
+        let db_path = self.db_path.clone();
+        let reply = move |qt: &cxx_qt::CxxQtThread<qobject::Library>, v: serde_json::Value| {
+            let s = v.to_string();
+            let _ = qt.queue(move |o| o.genius_ready(track_id, qs(&s)));
+        };
+        if !on || self.db.is_none() {
+            return reply(&qt, json!({ "state": "off" }));
+        }
+        std::thread::spawn(move || {
+            use arara_core::{genius, info};
+            let Ok(db) = Db::open(&db_path) else { return };
+            let Some(t) = db.track(track_id).ok().flatten() else { return reply(&qt, json!({ "state": "none" })) };
+            let key = format!("{}\u{1f}{}", t.artist, t.title);
+            // A cached answer works even without a token or the network.
+            let mut data = if force { None } else { info::cached(&db, KIND, &key, now()) };
+            if data.is_none() {
+                if token.is_empty() {
+                    let old = info::stale(&db, KIND, &key);
+                    if old.is_null() {
+                        return reply(&qt, json!({ "state": "notoken" }));
+                    }
+                    data = Some(old);
+                } else if !online {
+                    data = Some(info::stale(&db, KIND, &key));
+                } else {
+                    match genius::fetch(&token, &t.title, &t.artist) {
+                        Ok(genius::Found::Song(v)) => {
+                            info::remember(&db, KIND, &key, now(), &v);
+                            data = Some(v);
+                        }
+                        Ok(genius::Found::Missing { tried, seen }) => {
+                            info::remember(&db, KIND, &key, now(), &serde_json::Value::Null);
+                            return reply(&qt, json!({ "state": "none", "tried": tried, "seen": seen }));
+                        }
+                        Err(genius::Error::Auth) => return reply(&qt, json!({ "state": "auth" })),
+                        Err(genius::Error::Net(why)) => {
+                            let old = info::stale(&db, KIND, &key);
+                            if old.is_null() {
+                                return reply(&qt, json!({ "state": "offline", "why": why }));
+                            }
+                            data = Some(old);
+                        }
+                    }
+                }
+            }
+            let mut v = data.unwrap_or(serde_json::Value::Null);
+            if v.is_null() {
+                return reply(&qt, json!({ "state": if online { "none" } else { "offline" } }));
+            }
+            // Which lines of the stored lyrics each note talks about.
+            let lines: Vec<String> = match db.cached_lyrics(track_id).ok().flatten() {
+                Some((_, Some(synced), _)) => lyrics::parse_lrc(&synced, None).into_iter().map(|l| l.text).collect(),
+                _ => vec![],
+            };
+            let notes = v["notes"].as_array().cloned().unwrap_or_default();
+            let matched = genius::match_lines(&notes, &lines);
+            for (n, m) in v["notes"].as_array_mut().into_iter().flatten().zip(matched) {
+                n["lines"] = json!(m);
+            }
+            v["state"] = json!("ok");
+            reply(&qt, v);
         });
     }
 

@@ -47,6 +47,11 @@ Item {
     property real markTo: -1
     property bool picking: false
     signal picked(real t, real e)
+    // Genius: for each line, the index of the note that explains it (-1 none).
+    // Annotated lines get a small bubble; clicking it asks for that note.
+    property var noteOf: []
+    property int openNote: -1
+    signal noteClicked(int n)
     // While picking the lines hold still, so they don't slide away under the pointer.
     onPickingChanged: {
         browseTimer.stop()
@@ -120,7 +125,7 @@ Item {
             readonly property int voice: modelData.v || 0
             readonly property bool onRight: voice === 1 && Prefs.lyricsDuets
             readonly property bool bg: voice === 2
-            readonly property real maxW: lv.width - 48 - (view.hasDuet ? lv.width * 0.1 : 0)
+            readonly property real maxW: lv.width - 48 - (view.hasDuet ? lv.width * 0.1 : 0) - (view.noteOf.length > 0 ? 30 : 0)
             width: lv.width
             height: flow.height * (bg ? 0.75 : 1)
             // 1 while this is the line being sung; eases back to 0 after it, so
@@ -269,6 +274,26 @@ Item {
                     if (view.picking) view.picked(lineItem.modelData.t, view.lineEnd(lineItem.index))
                     else view.seek(lineItem.modelData.t)
                 }
+            }
+            // Meaning bubble beside a line that Genius explains.
+            FlatButton {
+                id: noteBtn
+                readonly property int note: view.noteOf.length > lineItem.index ? view.noteOf[lineItem.index] : -1
+                readonly property bool open: note >= 0 && note === view.openNote
+                readonly property real lineW: flow.width * flow.scale
+                visible: note >= 0 && !view.picking
+                size: 26; iconSize: 14; circular: true
+                icon: "meaning"
+                tip: "O que este trecho quer dizer"
+                x: lineItem.onRight ? flow.x + flow.width - lineW - width - 6 : flow.x + lineW + 4
+                y: Math.max(0, Math.min(flow.height * flow.scale, view.lineSize * 1.7) / 2 - height / 2)
+                Behavior on x { NumberAnimation { duration: Theme.ms(480); easing.type: Easing.OutCubic } }
+                iconColor: open ? (view.onDark ? "#222226" : Theme.accentInk) : view.onDark ? "white" : Theme.fg
+                color: open ? (view.onDark ? Qt.rgba(1, 1, 1, 0.9) : Theme.accent)
+                    : hovered ? (view.onDark ? Qt.rgba(1, 1, 1, 0.3) : Theme.pressed)
+                    : (view.onDark ? Qt.rgba(1, 1, 1, lineItem.active ? 0.22 : 0.1) : Theme.hover)
+                opacity: open || hovered || lineItem.active ? 1 : 0.75
+                onClicked: view.noteClicked(note)
             }
         }
     }

@@ -4,13 +4,16 @@
 pub mod analysis;
 pub mod covers;
 pub mod explicit;
+pub mod genius;
 pub mod db;
 pub mod dupes;
 pub mod edit;
 pub mod import;
 pub mod info;
+pub mod karaoke;
 pub mod infostore;
 pub mod lyrics;
+pub mod lyricsearch;
 pub mod motion;
 pub mod natural;
 pub mod query;

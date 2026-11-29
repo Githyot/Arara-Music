@@ -148,14 +148,15 @@ Rectangle {
             }
             Column {
                 width: parent.width; spacing: 4
+                // Every line below has a fixed height (one line each, the quality
+                // line kept even when empty), so the controls never move from
+                // song to song. A long title slides instead of wrapping.
                 Row {
                     anchors.horizontalCenter: parent.horizontalCenter
                     spacing: 8
-                    Text {
+                    MarqueeText {
                         id: panelTitle
-                        width: Math.min(implicitWidth, panel.width - 48 - (panelE.visible ? panelE.width + 8 : 0))
-                        horizontalAlignment: Text.AlignHCenter
-                        wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideRight
+                        width: Math.min(implicitWidth, col.width - (panelE.visible ? panelE.width + 8 : 0))
                         text: panel.track ? panel.track.title : "Nada tocando"
                         color: "white"; font.family: Theme.displayFont; font.pointSize: Theme.headingSize + 1; font.weight: Theme.headingWeight
                     }
@@ -172,7 +173,6 @@ Rectangle {
                 Text {
                     id: artistText
                     width: parent.width; horizontalAlignment: Text.AlignHCenter; elide: Text.ElideRight
-                    visible: text !== ""
                     text: panel.track ? panel.track.artist || "" : ""
                     color: "white"; opacity: artistMa.containsMouse ? 1 : 0.85; font.family: Theme.font; font.pointSize: Theme.fontSize + 1
                     font.underline: artistMa.containsMouse
@@ -186,7 +186,6 @@ Rectangle {
                 Text {
                     id: albumText
                     width: parent.width; horizontalAlignment: Text.AlignHCenter; elide: Text.ElideRight
-                    visible: text !== ""
                     text: panel.track ? panel.track.album || "" : ""
                     color: Qt.rgba(1, 1, 1, albumMa.containsMouse ? 0.9 : 0.6); font.family: Theme.font; font.pointSize: Theme.fontSize
                     font.underline: albumMa.containsMouse
@@ -198,8 +197,10 @@ Rectangle {
                     }
                 }
                 // Quality badge (Hi-Res / Sem perdas) + format detail
-                Row {
-                    anchors.horizontalCenter: parent.horizontalCenter
+                Item {
+                  width: parent.width; height: 20
+                  Row {
+                    anchors.centerIn: parent
                     spacing: 6
                     visible: !!(panel.track && panel.track.qualityDetail)
                     Rectangle {
@@ -210,6 +211,7 @@ Rectangle {
                         Text { id: qb; anchors.centerIn: parent; text: panel.track && panel.track.quality ? panel.track.quality : ""; color: "white"; font.family: Theme.font; font.pointSize: Theme.fontSize - 3; font.weight: Font.Bold }
                     }
                     Text { anchors.verticalCenter: parent.verticalCenter; text: panel.track && panel.track.qualityDetail ? panel.track.qualityDetail : ""; color: Qt.rgba(1, 1, 1, 0.6); font.family: Theme.font; font.pointSize: Theme.fontSize - 2 }
+                  }
                 }
             }
             PlayerControls {

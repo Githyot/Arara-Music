@@ -5,7 +5,7 @@
 %{!?_metainfodir:%global _metainfodir %{_datadir}/metainfo}
 
 Name:           arara-music
-Version:        0.7.44
+Version:        0.7.52
 Release:        1%{?dist}
 Summary:        Player de música leve para GNOME, com letras sincronizadas
 License:        GPL-3.0-or-later
@@ -48,6 +48,32 @@ install -Dm644 %{_sourcedir}/LICENSE %{buildroot}%{_datadir}/licenses/%{name}/LI
 %{_datadir}/icons/hicolor/scalable/apps/io.github.Githyot.AraraMusic.svg
 
 %changelog
+* Sat Nov 28 2026 Arara Music <noreply@anthropic.com> - 0.7.52-1
+- Genius: busca mais tolerante (participações no nome, título sozinho, páginas de tradução ignoradas), não depende mais de "Buscar informações online", mostra o que foi procurado quando não acha e o erro quando o Genius não responde direito
+
+* Sat Nov 28 2026 Arara Music <noreply@anthropic.com> - 0.7.51-1
+- Editor de letra: ajustar a sincronia não transforma mais a letra em texto sem tempo (refrões repetidos mantêm o tempo, tempos por palavra e pausas são preservados, salvar no passo Texto mantém a sincronia)
+
+* Sat Nov 28 2026 Arara Music <noreply@anthropic.com> - 0.7.50-1
+- Significado das letras pelo Genius na tela da letra (sobre a música e explicação de cada trecho)
+- Junta a 0.7.48 (botões da tela da letra) com a 0.7.49 (karaokê)
+
+* Sat Nov 28 2026 Arara Music <noreply@anthropic.com> - 0.7.49-1
+- Modo karaokê na tela da letra: tira a voz do cantor, com o volume da voz num controle deslizante
+
+* Sat Nov 28 2026 Arara Music <noreply@anthropic.com> - 0.7.48-1
+- Tela da letra: cliques não atravessam mais para a página de baixo, botão Fila mostra a fila no lugar da letra e o botão de playlist ganhou ícone próprio; painel do player e tela da letra com título em uma linha (rola quando é longo), botões sempre no mesmo lugar
+
+* Fri Nov 27 2026 Arara Music <noreply@anthropic.com> - 0.7.47-1
+- Versão única com a 0.7.45 (busca pela letra) e a 0.7.46 (aviso de música já na playlist)
+
+* Fri Nov 27 2026 Arara Music <noreply@anthropic.com> - 0.7.46-1
+- "Adicionar à playlist" marca as playlists que já têm a música e pergunta antes de adicionar de novo
+
+* Wed Nov 11 2026 Arara Music <noreply@anthropic.com> - 0.7.45-1
+- A busca também procura na letra das músicas e mostra o trecho encontrado
+- Novo filtro "Letra" (letra:"um trecho") na busca
+
 * Mon Nov 09 2026 Arara Music <noreply@anthropic.com> - 0.7.44-1
 - Versão única com a 0.7.36 (trecho em loop), a 0.7.37–0.7.41 (aba Estudos
   com o Arara Cypher) e a 0.7.42 (mover a letra inteira no editor).
