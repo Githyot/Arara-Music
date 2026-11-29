@@ -5,7 +5,7 @@
 %{!?_metainfodir:%global _metainfodir %{_datadir}/metainfo}
 
 Name:           arara-music
-Version:        0.7.51
+Version:        0.7.52
 Release:        1%{?dist}
 Summary:        Player de música leve para GNOME, com letras sincronizadas
 License:        GPL-3.0-or-later
@@ -48,6 +48,9 @@ install -Dm644 %{_sourcedir}/LICENSE %{buildroot}%{_datadir}/licenses/%{name}/LI
 %{_datadir}/icons/hicolor/scalable/apps/io.github.Githyot.AraraMusic.svg
 
 %changelog
+* Sat Nov 28 2026 Arara Music <noreply@anthropic.com> - 0.7.52-1
+- Genius: busca mais tolerante (participações no nome, título sozinho, páginas de tradução ignoradas), não depende mais de "Buscar informações online", mostra o que foi procurado quando não acha e o erro quando o Genius não responde direito
+
 * Sat Nov 28 2026 Arara Music <noreply@anthropic.com> - 0.7.51-1
 - Editor de letra: ajustar a sincronia não transforma mais a letra em texto sem tempo (refrões repetidos mantêm o tempo, tempos por palavra e pausas são preservados, salvar no passo Texto mantém a sincronia)
 

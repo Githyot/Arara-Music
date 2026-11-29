@@ -533,6 +533,17 @@ Item {
                          none: "Ninguém escreveu sobre ela no Genius, ou ela está lá com outro nome.",
                          off: "Ligue em Preferências › Letras." })[meaningBox.state] || ""
             }
+            // Why: what was searched and what Genius answered (or the error).
+            Text {
+                readonly property var g: ls.genius || ({})
+                visible: text !== ""
+                width: parent.width; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap
+                color: Qt.rgba(1, 1, 1, 0.6); font.family: Theme.font; font.pointSize: Theme.fontSize - 1
+                text: meaningBox.state === "offline" && g.why ? "Detalhe: " + g.why
+                    : meaningBox.state === "none" && g.tried ? "Procurei por “" + g.tried[0] + "”."
+                        + (g.seen && g.seen.length ? " O Genius respondeu: " + g.seen.slice(0, 3).join(" · ") : " O Genius não devolveu nenhuma música.")
+                    : ""
+            }
             Row {
                 anchors.horizontalCenter: parent.horizontalCenter
                 spacing: 8

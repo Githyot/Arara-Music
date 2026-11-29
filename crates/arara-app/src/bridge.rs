@@ -2133,7 +2133,10 @@ impl qobject::Library {
         let pref = |k: &str| self.db.as_ref().and_then(|d| d.get_kv(k).ok().flatten());
         let token = std::env::var("ARARA_GENIUS_TOKEN").ok().or_else(|| pref("pref:geniustoken")).unwrap_or_default().trim().to_owned();
         let on = pref("pref:genius").map_or(true, |v| v != "0");
-        let online = self.online_allowed();
+        // Genius has its own switch: "Buscar informações online" (MusicBrainz) doesn't turn it off.
+        let online = std::env::var("ARARA_OFFLINE").is_err();
+        // 0.7.50 could remember wrong misses: answers are kept under a new name.
+        const KIND: &str = "genius2";
         let db_path = self.db_path.clone();
         let reply = move |qt: &cxx_qt::CxxQtThread<qobject::Library>, v: serde_json::Value| {
             let s = v.to_string();
@@ -2148,28 +2151,31 @@ impl qobject::Library {
             let Some(t) = db.track(track_id).ok().flatten() else { return reply(&qt, json!({ "state": "none" })) };
             let key = format!("{}\u{1f}{}", t.artist, t.title);
             // A cached answer works even without a token or the network.
-            let mut data = if force { None } else { info::cached(&db, "genius", &key, now()) };
+            let mut data = if force { None } else { info::cached(&db, KIND, &key, now()) };
             if data.is_none() {
                 if token.is_empty() {
-                    let old = info::stale(&db, "genius", &key);
+                    let old = info::stale(&db, KIND, &key);
                     if old.is_null() {
                         return reply(&qt, json!({ "state": "notoken" }));
                     }
                     data = Some(old);
                 } else if !online {
-                    data = Some(info::stale(&db, "genius", &key));
+                    data = Some(info::stale(&db, KIND, &key));
                 } else {
                     match genius::fetch(&token, &t.title, &t.artist) {
-                        Ok(v) => {
-                            let v = v.unwrap_or(serde_json::Value::Null);
-                            info::remember(&db, "genius", &key, now(), &v);
+                        Ok(genius::Found::Song(v)) => {
+                            info::remember(&db, KIND, &key, now(), &v);
                             data = Some(v);
                         }
+                        Ok(genius::Found::Missing { tried, seen }) => {
+                            info::remember(&db, KIND, &key, now(), &serde_json::Value::Null);
+                            return reply(&qt, json!({ "state": "none", "tried": tried, "seen": seen }));
+                        }
                         Err(genius::Error::Auth) => return reply(&qt, json!({ "state": "auth" })),
-                        Err(genius::Error::Net) => {
-                            let old = info::stale(&db, "genius", &key);
+                        Err(genius::Error::Net(why)) => {
+                            let old = info::stale(&db, KIND, &key);
                             if old.is_null() {
-                                return reply(&qt, json!({ "state": "offline" }));
+                                return reply(&qt, json!({ "state": "offline", "why": why }));
                             }
                             data = Some(old);
                         }
@@ -2178,7 +2184,7 @@ impl qobject::Library {
             }
             let mut v = data.unwrap_or(serde_json::Value::Null);
             if v.is_null() {
-                return reply(&qt, json!({ "state": if online || !token.is_empty() { "none" } else { "offline" } }));
+                return reply(&qt, json!({ "state": if online { "none" } else { "offline" } }));
             }
             // Which lines of the stored lyrics each note talks about.
             let lines: Vec<String> = match db.cached_lyrics(track_id).ok().flatten() {

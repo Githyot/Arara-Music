@@ -9,6 +9,7 @@
 //!   arara remote list
 //!   arara import <file-or-folder> Apple Music / YouTube Music / CSV / M3U exports
 //!   arara analyze <file>...       transition analysis (silence, fades, loudness, tempo)
+//!   arara genius <artist> <title> Genius lookup (token: ARARA_GENIUS_TOKEN or the app's preference)
 //!
 //! Set ARARA_DB / ARARA_COVERS to override the XDG locations.
 
@@ -42,6 +43,32 @@ fn main() {
                     Ok(a) => println!("{f}: {} ({:.0} ms)", serde_json::to_string(&a).unwrap(), t.elapsed().as_secs_f64() * 1000.0),
                     Err(e) => println!("{f}: erro: {e}"),
                 }
+            }
+        }
+        "genius" => {
+            let (Some(artist), Some(title)) = (rest.first(), rest.get(1)) else { eprintln!("uso: genius <artista> <título>"); return };
+            let token = std::env::var("ARARA_GENIUS_TOKEN").ok().or_else(|| db.get_kv("pref:geniustoken").ok().flatten()).unwrap_or_default();
+            if token.trim().is_empty() {
+                eprintln!("sem chave: cole a chave nas Preferências do app ou use ARARA_GENIUS_TOKEN=...");
+                return;
+            }
+            match arara_core::genius::fetch(&token, title, artist) {
+                Ok(arara_core::genius::Found::Song(v)) => {
+                    println!("{} — {} ({})", v["title"].as_str().unwrap_or(""), v["artist"].as_str().unwrap_or(""), v["url"].as_str().unwrap_or(""));
+                    println!("sobre: {} caracteres", v["about"].as_str().unwrap_or("").chars().count());
+                    let notes = v["notes"].as_array().cloned().unwrap_or_default();
+                    println!("{} trechos explicados", notes.len());
+                    for n in notes.iter().take(5) {
+                        println!("  « {} »", n["fragment"].as_str().unwrap_or("").replace('\n', " / "));
+                    }
+                }
+                Ok(arara_core::genius::Found::Missing { tried, seen }) => {
+                    println!("não encontrada. buscas: {tried:?}");
+                    for s in seen {
+                        println!("  resposta: {s}");
+                    }
+                }
+                Err(e) => println!("erro: {e:?}"),
             }
         }
         // karaoke <song> <out-prefix>: writes <out-prefix>.inst.wav and .voc.wav

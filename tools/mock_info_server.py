@@ -80,6 +80,10 @@ class H(BaseHTTPRequestHandler):
             if p == "/search":
                 text = parse_qs(u.query).get("q", [""])[0].lower()
                 hits = [{"type": "song", "result": GENIUS_SONG}] if "maré alta" in text or "mare alta" in text else []
+                if "drive slow" in text:
+                    # a translation page first, like the real search often does
+                    hits = [{"type": "song", "result": {"id": 1, "title": "Kanye West - Drive Slow (Traducción al Español)", "primary_artist": {"name": "Genius Traducciones al Español"}}},
+                            {"type": "song", "result": dict(GENIUS_SONG, title="Drive Slow", primary_artist={"name": "Kanye West"}, artist_names="Kanye West (Ft. GLC & Paul Wall)")}]
                 return self.send({"meta": {"status": 200}, "response": {"hits": hits}})
             if p == "/songs/4242":
                 return self.send({"meta": {"status": 200}, "response": {"song": GENIUS_SONG}})

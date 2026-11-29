@@ -23,8 +23,18 @@ const MAX_TEXT: usize = 6000;
 pub enum Error {
     /// The token was refused (missing, mistyped or revoked).
     Auth,
-    /// No answer: offline, timeout, rate limit or server error.
-    Net,
+    /// No usable answer: offline, timeout, rate limit, server error or a
+    /// page that isn't JSON (a block page). Carries a short reason.
+    Net(String),
+}
+
+/// What a lookup found.
+#[derive(Debug)]
+pub enum Found {
+    Song(Value),
+    /// Genius answered, but no result is this song: the searches tried and
+    /// the first results seen ("Title — Artist"), to show why.
+    Missing { tried: Vec<String>, seen: Vec<String> },
 }
 
 fn base() -> String {
@@ -44,11 +54,38 @@ fn enc(s: &str) -> String {
 
 fn get(a: &ureq::Agent, token: &str, path: &str) -> Result<Option<Value>, Error> {
     let url = format!("{}{path}", base());
-    match a.get(&url).set("Authorization", &format!("Bearer {token}")).call() {
-        Ok(r) => Ok(r.into_json::<Value>().ok().map(|v| v["response"].clone())),
-        Err(ureq::Error::Status(401 | 403, _)) => Err(Error::Auth),
+    let res = a
+        .get(&url)
+        .set("Authorization", &format!("Bearer {token}"))
+        .set("Accept", "application/json")
+        .call();
+    match res {
+        Ok(r) => {
+            let body = r.into_string().map_err(|e| Error::Net(format!("resposta cortada ({e})")))?;
+            let v: Value = serde_json::from_str(&body).map_err(|_| {
+                let head: String = body.chars().take(80).collect();
+                log::warn!("genius: {path}: not JSON: {head:?}");
+                Error::Net("resposta que não é do Genius (bloqueio ou página de erro)".into())
+            })?;
+            log::debug!("genius: {path} -> {} bytes", body.len());
+            Ok(Some(v["response"].clone()))
+        }
+        Err(ureq::Error::Status(401, _)) => Err(Error::Auth),
         Err(ureq::Error::Status(404, _)) => Ok(None),
-        Err(_) => Err(Error::Net),
+        Err(ureq::Error::Status(code, r)) => {
+            let body = r.into_string().unwrap_or_default();
+            log::warn!("genius: {path}: HTTP {code}: {:?}", body.chars().take(200).collect::<String>());
+            // 403 with the API's own JSON error is a refused token; any other
+            // 403 is a block in the way (proxy, Cloudflare).
+            if code == 403 && body.contains("\"meta\"") {
+                return Err(Error::Auth);
+            }
+            Err(Error::Net(format!("HTTP {code}")))
+        }
+        Err(e) => {
+            log::warn!("genius: {path}: {e}");
+            Err(Error::Net("sem conexão".into()))
+        }
     }
 }
 
@@ -78,52 +115,118 @@ fn clean_title(t: &str) -> String {
             _ => {}
         }
     }
-    let out = out.split(" - ").next().unwrap_or("").trim().to_owned();
+    let lower = out.to_lowercase();
+    let mut end = out.len();
+    for cut in [" feat. ", " feat ", " ft. ", " featuring "] {
+        if let Some(i) = lower.find(cut) {
+            end = end.min(i);
+        }
+    }
+    let out = out[..end].split(" - ").next().unwrap_or("").trim().to_owned();
     if out.is_empty() { t.trim().to_owned() } else { out }
+}
+
+/// Names credited in an artist tag: "A, B & C", "A; B", "A feat. B".
+fn artist_parts(s: &str) -> Vec<String> {
+    let (main, guests) = crate::info::split_artists(s);
+    std::iter::once(main)
+        .chain(guests)
+        .flat_map(|p| p.split([',', ';', '/', '&']).map(str::to_owned).collect::<Vec<_>>())
+        .map(|p| norm(&p))
+        .filter(|p| p.len() >= 2)
+        .collect()
+}
+
+/// Translation and other pages that carry a song's title but aren't it.
+fn is_side_page(hit: &Value) -> bool {
+    let t = hit["title"].as_str().unwrap_or("").to_lowercase();
+    let a = hit["primary_artist"]["name"].as_str().unwrap_or("").to_lowercase();
+    a.starts_with("genius ") || a.contains("translation") || a.contains("traduç") || a.contains("traducci")
+        || ["translation", "tradução", "traducción", "traduction", "übersetzung", "перевод", "çeviri"].iter().any(|w| t.contains(w))
 }
 
 /// How well a search hit fits the song (0 = not this song).
 fn score(hit: &Value, title: &str, artist: &str) -> i32 {
-    let ht = norm(hit["title"].as_str().unwrap_or(""));
-    let names = norm(hit["artist_names"].as_str().or(hit["primary_artist"]["name"].as_str()).unwrap_or(""));
-    let primary = norm(hit["primary_artist"]["name"].as_str().unwrap_or(""));
-    let (t, a) = (norm(title), norm(artist));
-    if t.is_empty() || a.is_empty() {
+    if is_side_page(hit) {
         return 0;
     }
-    // Translation pages ("Genius Brasil Traduções") carry the original
-    // title but another artist: the artist check leaves them out.
-    let artist_ok = primary == a || names.contains(&a) || (!primary.is_empty() && a.contains(&primary));
-    if !artist_ok {
+    let ht = norm(hit["title"].as_str().unwrap_or(""));
+    let full = hit["full_title"].as_str().unwrap_or("").to_owned();
+    let primary = norm(hit["primary_artist"]["name"].as_str().unwrap_or(""));
+    let names = norm(&format!("{} {}", hit["artist_names"].as_str().unwrap_or(""), full));
+    let t = norm(title);
+    if t.is_empty() || ht.is_empty() {
         return 0;
     }
     let title_score = if ht == t {
-        3
+        4
     } else if ht.contains(&t) || t.contains(&ht) {
         2
     } else {
         return 0;
     };
-    title_score + if primary == a { 2 } else { 1 }
+    let parts = artist_parts(artist);
+    let artist_score = if parts.iter().any(|p| *p == primary) {
+        3
+    } else if parts.iter().any(|p| !primary.is_empty() && (p.contains(&primary) || primary.contains(p.as_str()))) {
+        2
+    } else if parts.iter().any(|p| names.contains(p.as_str())) {
+        1
+    } else {
+        return 0;
+    };
+    title_score + artist_score
 }
 
 /// Find the song on Genius and gather its About text and annotations.
-/// `Ok(None)` when Genius doesn't have it.
-pub fn fetch(token: &str, title: &str, artist: &str) -> Result<Option<Value>, Error> {
-    if token.trim().is_empty() {
+pub fn fetch(token: &str, title: &str, artist: &str) -> Result<Found, Error> {
+    let token = token.trim();
+    if token.is_empty() {
         return Err(Error::Auth);
     }
-    let token = token.trim();
-    let a = ureq::AgentBuilder::new().timeout(Duration::from_secs(12)).user_agent("AraraMusic").build();
-    let (main_artist, _) = crate::info::split_artists(artist);
+    let a = ureq::AgentBuilder::new()
+        .timeout(Duration::from_secs(15))
+        .user_agent("AraraMusic/0.7 (+https://github.com/Githyot/Arara-Music)")
+        .build();
+    let main_artist = artist_parts(artist).into_iter().next().map(|_| crate::info::split_artists(artist).0).unwrap_or_default();
+    let main_artist = main_artist.split([',', ';', '&']).next().unwrap_or("").trim().to_owned();
     let title = clean_title(title);
-    let q = format!("{main_artist} {title}");
-    let Some(found) = get(&a, token, &format!("/search?q={}", enc(&q)))? else { return Ok(None) };
-    let hits: Vec<&Value> = found["hits"].as_array().map(|v| v.iter().filter(|h| h["type"] == "song").map(|h| &h["result"]).collect()).unwrap_or_default();
-    let Some(best) = hits.iter().map(|h| (score(h, &title, &main_artist), *h)).filter(|(s, _)| *s > 0).max_by_key(|(s, _)| *s).map(|(_, h)| h) else {
-        return Ok(None);
-    };
-    let Some(id) = best["id"].as_i64() else { return Ok(None) };
+
+    // Artist + title first; then the title alone (the artist may be written
+    // differently on Genius); then title + artist.
+    let mut tried: Vec<String> = vec![];
+    for q in [format!("{title} {main_artist}"), title.clone(), format!("{main_artist} {title}")] {
+        let q = q.trim().to_owned();
+        if !q.is_empty() && !tried.contains(&q) {
+            tried.push(q);
+        }
+    }
+    let mut seen: Vec<String> = vec![];
+    let mut best: Option<(i32, Value)> = None;
+    for q in &tried {
+        let Some(found) = get(&a, token, &format!("/search?q={}&per_page=20", enc(q)))? else { continue };
+        let hits: Vec<Value> = found["hits"].as_array().map(|v| v.iter().filter(|h| h["type"] == "song").map(|h| h["result"].clone()).collect()).unwrap_or_default();
+        log::info!("genius: search {q:?}: {} hits", hits.len());
+        for h in &hits {
+            let sc = score(h, &title, artist);
+            log::debug!("genius:   {:?} by {:?} -> {sc}", h["title"], h["primary_artist"]["name"]);
+            if seen.len() < 5 {
+                let line = format!("{} — {}", h["title"].as_str().unwrap_or("?"), h["primary_artist"]["name"].as_str().unwrap_or("?"));
+                if !seen.contains(&line) {
+                    seen.push(line);
+                }
+            }
+            if sc > 0 && best.as_ref().map_or(true, |(b, _)| sc > *b) {
+                best = Some((sc, h.clone()));
+            }
+        }
+        if best.as_ref().is_some_and(|(b, _)| *b >= 6) {
+            break;
+        }
+    }
+    let Some((_, best)) = best else { return Ok(Found::Missing { tried, seen }) };
+    let Some(id) = best["id"].as_i64() else { return Ok(Found::Missing { tried, seen }) };
+    log::info!("genius: picked {:?} by {:?} (id {id})", best["title"], best["primary_artist"]["name"]);
 
     let song = get(&a, token, &format!("/songs/{id}?text_format=plain"))?.map(|v| v["song"].clone()).unwrap_or(Value::Null);
     let about = text(&song["description"]["plain"]);
@@ -159,8 +262,9 @@ pub fn fetch(token: &str, title: &str, artist: &str) -> Result<Option<Value>, Er
             break;
         }
     }
+    log::info!("genius: {} notes, about {} chars", notes.len(), about.len());
 
-    Ok(Some(json!({
+    Ok(Found::Song(json!({
         "id": id,
         "url": song["url"].as_str().or(best["url"].as_str()).unwrap_or(""),
         "title": song["title"].as_str().or(best["title"].as_str()).unwrap_or(""),
@@ -217,6 +321,7 @@ mod tests {
     fn cleans_titles() {
         assert_eq!(clean_title("Só os Loucos Sabem (feat. Alguém) [Remaster]"), "Só os Loucos Sabem");
         assert_eq!(clean_title("Song - 2011 Remaster"), "Song");
+        assert_eq!(clean_title("Drive Slow feat. Paul Wall & GLC"), "Drive Slow");
     }
 
     #[test]
@@ -225,6 +330,14 @@ mod tests {
         let tr = json!({"title": "Céu Azul (English Translation)", "primary_artist": {"name": "Genius English Translations"}, "artist_names": "Genius English Translations"});
         assert!(score(&real, "Céu Azul", "Charlie Brown Jr.") > 0);
         assert_eq!(score(&tr, "Céu Azul", "Charlie Brown Jr."), 0);
+        // Featured artists in the tags, in any of the usual spellings.
+        let ds = json!({"title": "Drive Slow", "full_title": "Drive Slow by Kanye West (Ft. GLC & Paul Wall)",
+            "primary_artist": {"name": "Kanye West"}, "artist_names": "Kanye West (Ft. GLC & Paul Wall)"});
+        for artist in ["Kanye West", "Kanye West feat. Paul Wall & GLC", "Kanye West, Paul Wall, GLC", "Kanye West; Paul Wall; GLC", "Paul Wall & Kanye West"] {
+            assert!(score(&ds, "Drive Slow (feat. Paul Wall & GLC)", artist) > 0, "{artist}");
+        }
+        let es = json!({"title": "Drive Slow (Traducción al Español)", "primary_artist": {"name": "Genius Traducciones al Español"}});
+        assert_eq!(score(&es, "Drive Slow", "Kanye West"), 0);
     }
 
     #[test]
