@@ -1360,6 +1360,7 @@ Window {
                 SongsPage {
                     id: songs
                     onSaveSmart: (q, sort) => win.saveSmart(q, sort, "")
+                    onSuggest: (t) => { search.text = t; search.forceActiveFocus() }
                     anchors.fill: parent
                     visible: nav.page === "songs"
                     playingId: player.current ? player.current.id : -1
