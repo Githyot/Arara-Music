@@ -4,6 +4,7 @@
 pub mod analysis;
 pub mod covers;
 pub mod explicit;
+pub mod fuzzy;
 pub mod genius;
 pub mod db;
 pub mod dupes;

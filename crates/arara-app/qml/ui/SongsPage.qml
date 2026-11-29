@@ -25,6 +25,8 @@ Item {
     signal menuRequested(var track, real x, real y)
     signal starToggled(var track, bool starred)
     signal saveSmart(string query, string sort)
+    // "Você quis dizer…": search this instead.
+    signal suggest(string text)
     readonly property string fullQuery: (baseFilter + " " + scoped()).trim()
 
     readonly property var sortOptions: [
@@ -40,6 +42,7 @@ Item {
     readonly property bool hasText: query.trim() !== ""
     readonly property string effectiveSort: hasText && !userSorted && (scope === "all" || scope === "letra") ? "" : (sort === "" && !hasText ? "artist" : sort)
 
+    function htmlEscape(t) { return String(t).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;") }
     function sortLabel(k) { var o = sortOptions.find(function (x) { return x.k === k }); return o ? o.t : "" }
     function scoped() {
         var q = query.trim()
@@ -95,7 +98,7 @@ Item {
             Text {
                 anchors { left: parent.left; verticalCenter: parent.verticalCenter; right: saveBtn.visible ? saveBtn.left : sortBtn.left; rightMargin: 12 }
                 elide: Text.ElideRight
-                text: (page.bigTitle !== "" ? "" : page.heading !== "" ? page.heading + " · " : page.hasText ? "Resultados · " : "Todas as músicas · ")
+                text: (page.bigTitle !== "" ? "" : page.heading !== "" ? page.heading + " · " : page.hasText ? (model.fuzzy ? "Parecidas · " : "Resultados · ") : "Todas as músicas · ")
                       + model.count.toLocaleString(Qt.locale(), "f", 0) + (model.count === 1 ? " música" : " músicas")
                 color: Theme.dimFg; font.family: Theme.font; font.pointSize: Theme.fontSize; font.weight: Font.DemiBold
             }
@@ -128,6 +131,33 @@ Item {
             spacing: 8
             FlatButton { text: "Reproduzir"; suggested: true; onClicked: page.playAll() }
             FlatButton { visible: model.count > 1; text: "Aleatório"; color: hovered ? Theme.pressed : Theme.hover; onClicked: page.playShuffled() }
+        }
+        // Nothing matched as typed: say so, and offer the likely spelling.
+        Rectangle {
+            visible: page.hasText && model.fuzzy && model.count > 0
+            width: parent.width; height: fuzzyCol.implicitHeight + 20; radius: Theme.radius
+            color: Theme.hover
+            Icon { id: fuzzyIcon; anchors { left: parent.left; leftMargin: 12; top: parent.top; topMargin: 12 } name: "search"; size: 16; color: Theme.dimFg }
+            Column {
+                id: fuzzyCol
+                anchors { left: fuzzyIcon.right; leftMargin: 10; right: parent.right; rightMargin: 12; verticalCenter: parent.verticalCenter }
+                spacing: 2
+                Text {
+                    width: parent.width; wrapMode: Text.Wrap
+                    visible: model.suggestion !== ""
+                    textFormat: Text.StyledText
+                    linkColor: Theme.accentFg
+                    text: "Você quis dizer <a href=\"s\"><b>" + page.htmlEscape(model.suggestion) + "</b></a>?"
+                    color: Theme.fg; font.family: Theme.font; font.pointSize: Theme.fontSize
+                    onLinkActivated: page.suggest(model.suggestion)
+                    MouseArea { anchors.fill: parent; acceptedButtons: Qt.NoButton; cursorShape: parent.hoveredLink ? Qt.PointingHandCursor : Qt.ArrowCursor }
+                }
+                Text {
+                    width: parent.width; wrapMode: Text.Wrap; textFormat: Text.PlainText
+                    text: "Nada com “" + page.query.trim() + "” exatamente. Mostrando as músicas mais parecidas."
+                    color: Theme.dimFg; font.family: Theme.font; font.pointSize: Theme.fontSize - 1
+                }
+            }
         }
         // Search scopes (AdwToggleGroup-like chips), shown while searching.
         Flow {

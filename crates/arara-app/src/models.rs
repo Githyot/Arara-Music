@@ -27,6 +27,10 @@ pub mod qobject {
         #[qml_element]
         #[base = QAbstractListModel]
         #[qproperty(i32, count)]
+        // The last search found nothing as typed; these rows are close matches.
+        #[qproperty(bool, fuzzy)]
+        // "Você quis dizer": the search spelled like the library (may be empty).
+        #[qproperty(QString, suggestion)]
         type TrackModel = super::TrackModelRust;
 
         /// Every track, sorted by artist, album, disc, track.
@@ -110,6 +114,8 @@ const ROLES: &[&str] = &["trackId", "title", "artist", "album", "albumId", "dura
 
 pub struct TrackModelRust {
     count: i32,
+    fuzzy: bool,
+    suggestion: QString,
     rows: Vec<TrackRow>,
     db_path: PathBuf,
     covers_dir: PathBuf,
@@ -133,7 +139,7 @@ impl Default for TrackModelRust {
         if let Ok(v) = std::env::var("ARARA_COVERS") {
             p.covers = v.into();
         }
-        Self { count: 0, rows: Vec::new(), db_path: p.db, covers_dir: p.covers, resolver: Default::default(), sort: String::new(),
+        Self { count: 0, fuzzy: false, suggestion: QString::default(), rows: Vec::new(), db_path: p.db, covers_dir: p.covers, resolver: Default::default(), sort: String::new(),
                lyric_words: Vec::new(), lyric_skip: Default::default(), snippets: Default::default(), snippet_db: Default::default() }
     }
 }
@@ -219,6 +225,7 @@ impl qobject::TrackModel {
         let (q, sort) = (query.to_string(), sort.to_string());
         let parsed = arara_core::query::parse(&q);
         let mut found = (Vec::new(), std::collections::HashSet::new());
+        let mut fuzzy = (false, String::new());
         let rows = match Db::open(&self.db_path) {
             Ok(db) => {
                 // The search bar also looks in the words of the saved lyrics.
@@ -232,10 +239,24 @@ impl qobject::TrackModel {
                     let meta = db.metadata_matches(&text_words).unwrap_or_default();
                     found = (text_words, meta);
                 }
-                rows
+                // Nothing as typed: look for songs close to it (typos, missing or
+                // extra letters, a word of the lyrics remembered wrong).
+                if rows.is_empty() && (!parsed.text.is_empty() || !parsed.lyrics.is_empty() || !parsed.fields.is_empty()) {
+                    if let Ok(Some(f)) = db.fuzzy_search(&q, true) {
+                        fuzzy = (true, f.suggestion);
+                        found = (f.lyric_words, f.meta_ids);
+                        f.rows
+                    } else {
+                        rows
+                    }
+                } else {
+                    rows
+                }
             }
             Err(_) => Vec::new(),
         };
+        self.as_mut().set_fuzzy(fuzzy.0);
+        self.as_mut().set_suggestion(QString::from(fuzzy.1.as_str()));
         // A relevance-ranked search has no index letters.
         let has_text = !parsed.text.is_empty() || !parsed.lyrics.is_empty();
         self.as_mut().rust_mut().sort = if has_text && sort.is_empty() { "rank".into() } else { sort };
