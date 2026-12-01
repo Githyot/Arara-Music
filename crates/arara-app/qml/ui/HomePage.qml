@@ -432,7 +432,7 @@ Item {
                         id: trMore
                         anchors.verticalCenter: parent.verticalCenter
                         icon: "more"
-                        opacity: trMa.containsMouse || hovered ? 1 : 0
+                        opacity: Theme.touch || trMa.containsMouse || hovered ? 1 : 0
                         onClicked: { var p = mapToItem(null, 0, height); page.menuRequested(tr.modelData, p.x, p.y) }
                     }
                 }
@@ -441,6 +441,7 @@ Item {
                     anchors.fill: parent; z: -1
                     hoverEnabled: true; cursorShape: Qt.PointingHandCursor
                     acceptedButtons: Qt.LeftButton | Qt.RightButton
+                    onPressAndHold: (m) => { var p = mapToItem(null, m.x, m.y); page.menuRequested(tr.modelData, p.x, p.y) }
                     onClicked: (m) => {
                         if (m.button === Qt.RightButton) { var p = mapToItem(null, m.x, m.y); page.menuRequested(tr.modelData, p.x, p.y) }
                         else page.play(tg.tracks, tr.index)

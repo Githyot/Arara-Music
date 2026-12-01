@@ -11,6 +11,9 @@ QtObject {
     id: t
     property string style: "gnome"
     property bool dark: false
+    // Touch screens (iPhone/iPad/Android) have no hover: buttons that only
+    // show on mouse-over stay visible, and a long press opens the menus.
+    readonly property bool touch: Qt.platform.os === "ios" || Qt.platform.os === "android"
 
     readonly property bool gnome: style === "gnome"
     readonly property bool apple: style === "apple"

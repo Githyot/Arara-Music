@@ -48,7 +48,9 @@ Item {
     MouseArea { id: hm; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: sh.toggled() }
     FlatButton {
         visible: sh.addButton
-        anchors { right: parent.right; verticalCenter: parent.verticalCenter; verticalCenterOffset: 3 }
+        // Clear of the sidebar's overlay scroll bar, which sits on the right
+        // edge and took the clicks meant for this button.
+        anchors { right: parent.right; rightMargin: 12; verticalCenter: parent.verticalCenter; verticalCenterOffset: 3 }
         size: 28; icon: "add"
         onClicked: sh.add()
     }

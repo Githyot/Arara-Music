@@ -14,7 +14,7 @@ Rectangle {
     property bool onDark: false
     // Narrow rows (queue panel): the ⋮/trash button takes the duration's place on hover.
     readonly property bool compact: width < 380
-    readonly property bool showBtn: !compact || ma.containsMouse || moreBtn.hovered
+    readonly property bool showBtn: !compact || Theme.touch || ma.containsMouse || moreBtn.hovered
     readonly property color fgC: onDark ? "white" : Theme.fg
     readonly property color dimC: onDark ? Qt.rgba(1, 1, 1, 0.62) : Theme.dimFg
     readonly property color hiC: onDark ? "white" : Theme.accentFg
@@ -44,6 +44,7 @@ Rectangle {
         anchors.fill: parent
         hoverEnabled: true
         acceptedButtons: Qt.LeftButton | Qt.RightButton
+        onPressAndHold: (m) => { var p = row.mapToItem(null, m.x, m.y); row.menuRequested(row.track, p.x, p.y) }
         onClicked: (m) => {
             if (m.button === Qt.RightButton) {
                 var p = row.mapToItem(null, m.x, m.y); row.menuRequested(row.track, p.x, p.y)
@@ -168,7 +169,7 @@ Rectangle {
             icon: row.starred ? "star" : "unstar"
             // In narrow rows (the queue panel) only starred tracks keep the star.
             visible: row.starred || row.width >= 380
-            opacity: row.starred || ma.containsMouse || hovered ? 1 : 0
+            opacity: row.starred || Theme.touch || ma.containsMouse || hovered ? 1 : 0
             onClicked: { row.starred = !row.starred; row.starToggled(row.track, row.starred) }
         }
         Text {

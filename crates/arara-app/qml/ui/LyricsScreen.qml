@@ -172,6 +172,9 @@ Item {
     Item {
         id: left
         x: ls.pad
+        // Narrow (phone): below the top-right buttons, which used to sit
+        // over the cover.
+        y: ls.wide ? 0 : 44
         width: ls.wide ? Math.min(500, ls.stage * 0.42) : parent.width
         // Narrow windows: as tall as its content, so the lyrics below never
         // cover the buttons (they used to take the clicks meant for them).
@@ -188,7 +191,7 @@ Item {
                 // Room left for the cover once text and controls are placed
                 // (narrow: the top part may take up to 60% of the screen).
                 readonly property real room: ls.wide ? ls.height - 330
-                    : ls.height * 0.6 - 32 - titleBlock.height - lsControls.height - btnRow.height - 3 * leftCol.spacing
+                    : ls.height * 0.6 - 32 - 44 - titleBlock.height - lsControls.height - btnRow.height - 3 * leftCol.spacing
                 visible: ls.wide || room >= 120
                 width: Math.max(0, Math.min(parent.width, room)); height: width
                 anchors.horizontalCenter: parent.horizontalCenter
@@ -391,9 +394,9 @@ Item {
     LyricsView {
         visible: !ls.showQueue && !ls.showMeaning
         x: ls.wide ? ls.pad + left.width : 0
-        y: ls.wide ? 0 : left.height
+        y: ls.wide ? 0 : left.y + left.height
         width: ls.wide ? ls.stage - left.width - 24 : parent.width
-        height: ls.wide ? parent.height : parent.height - left.height
+        height: ls.wide ? parent.height : parent.height - left.y - left.height
         onDark: true
         baseActive: ls.wide ? 30 : 22
         baseLine: ls.wide ? 24 : 18
@@ -418,9 +421,9 @@ Item {
         id: queueBox
         visible: ls.showQueue
         x: ls.wide ? ls.pad + left.width : 0
-        y: ls.wide ? 56 : left.height
+        y: ls.wide ? 56 : left.y + left.height
         width: ls.wide ? ls.stage - left.width - 24 : parent.width
-        height: ls.wide ? parent.height - 56 : parent.height - left.height
+        height: ls.wide ? parent.height - 56 : parent.height - left.y - left.height
         Item {
             id: qHead
             anchors { left: parent.left; right: parent.right; top: parent.top; leftMargin: 12; rightMargin: 16 }
@@ -475,9 +478,9 @@ Item {
         id: meaningBox
         visible: ls.showMeaning
         x: ls.wide ? ls.pad + left.width : 0
-        y: ls.wide ? 56 : left.height
+        y: ls.wide ? 56 : left.y + left.height
         width: ls.wide ? ls.stage - left.width - 24 : parent.width
-        height: ls.wide ? parent.height - 56 : parent.height - left.height
+        height: ls.wide ? parent.height - 56 : parent.height - left.y - left.height
         readonly property string state: ls.geniusLoading ? "loading" : ls.genius && ls.genius.state === "ok" && !ls.hasMeaning ? "none" : (ls.genius ? ls.genius.state : "off")
         Item {
             id: mHead
@@ -703,7 +706,7 @@ Item {
         readonly property real areaX: ls.wide ? ls.pad + left.width : 0
         readonly property real areaW: ls.wide ? ls.stage - left.width - 24 : ls.width
         x: areaX + Math.max(12, (areaW - width) / 2)
-        y: ls.wide ? 60 : left.height + 8
+        y: ls.wide ? 60 : left.y + left.height + 8
         width: Math.min(areaW - 24, markCol.implicitWidth + 32)
         height: markCol.implicitHeight + 24
         radius: 14

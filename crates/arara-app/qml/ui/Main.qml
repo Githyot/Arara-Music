@@ -13,20 +13,27 @@ import AraraCypher as Cypher
 Window {
     id: win
     width: 1100; height: 720
-    minimumWidth: 720; minimumHeight: 520
+    // iPhone/Android: the window is the screen, whatever its size.
+    readonly property bool mobile: Qt.platform.os === "ios" || Qt.platform.os === "android"
+    minimumWidth: mobile ? 0 : 720; minimumHeight: mobile ? 0 : 520
     visible: true
     title: "Arara Music"
     color: "transparent"
     // CSD like GNOME apps; pass --ssd to fall back to server-side decorations.
-    readonly property bool csd: Qt.application.arguments.indexOf("--ssd") < 0
+    readonly property bool csd: !mobile && Qt.application.arguments.indexOf("--ssd") < 0
     flags: csd ? (Qt.Window | Qt.FramelessWindowHint) : Qt.Window
     // Below this width the sidebar slides over the content; the player panel always stays.
     readonly property bool narrow: width < 900
     // Wide windows dock the player on the right (like Nocturne); narrow ones keep the bottom bar.
     readonly property bool wide: width >= 1000
+    // Phone width (iPhone/Android in portrait): no docked panel; a mini player
+    // sits at the bottom and opens the full player over the page.
+    readonly property bool phone: width < 600
+    property bool phonePlayerOpen: false
+    onPhoneChanged: phonePlayerOpen = false
     property bool panelOpen: true
     // The lyrics screen and the study mode (Estudar) have their own controls and use the full width.
-    readonly property bool panelDocked: !lyricsMode && !practicing && !(nav.page === "studies" && prefs.hidestudypanel)
+    readonly property bool panelDocked: !phone && !lyricsMode && !practicing && !(nav.page === "studies" && prefs.hidestudypanel)
     property bool lyricsMode: false
     // ---------- preferences ----------
     // Every setting lives here, typed; stored as "pref:<key>" strings
@@ -929,10 +936,12 @@ Window {
     // Now-playing panel → artist / album pages of the current track.
     function albumOf(t) { return t && t.albumId !== null && t.albumId !== undefined ? albumGrid.albums.find(function (x) { return x.id === t.albumId }) : null }
     function goToAlbumOf(t) {
+        phonePlayerOpen = false
         var a = albumOf(t)
         if (a) { win.lyricsMode = false; nav.openAlbum(a) } else toast.show("Álbum não encontrado na biblioteca")
     }
     function goToArtistOf(t) {
+        phonePlayerOpen = false
         if (!t) return
         var arts = artistGrid.artists
         var ar = artistByName(t.artist)
@@ -1486,10 +1495,14 @@ Window {
             }
         }
 
+        // Phone: opening another page closes the full player.
+        Connections { target: nav; function onPageChanged() { win.phonePlayerOpen = false } }
+
         PlayerPanel {
             id: playerPanel
-            visible: win.panelDocked
-            width: Math.min(400, Math.max(300, win.width * 0.27))
+            visible: win.panelDocked || (win.phone && win.phonePlayerOpen && !win.lyricsMode && !win.practicing)
+            z: win.phone ? 12 : 0
+            width: win.phone ? parent.width : Math.min(400, Math.max(300, win.width * 0.27))
             anchors { right: parent.right; top: parent.top; bottom: parent.bottom }
             track: player.current
             playing: media.playbackState === MediaPlayer.PlayingState
@@ -1514,7 +1527,7 @@ Window {
             onMoveItem: (f, t) => player.move(f, t)
             onAutoplayToggled: (on) => win.setPref("autoplay", on)
             onOpenLyrics: win.lyricsMode = true
-            onClose: { win.panelOpen = false; library.setSetting("panel", "0") }
+            onClose: { if (win.phone) { win.phonePlayerOpen = false; return } win.panelOpen = false; library.setSetting("panel", "0") }
             onStarToggled: (t, s) => win.onStar(t, s)
             excerpt: win.excerpt
             hasSheet: win.currentHasSheet
@@ -1527,7 +1540,8 @@ Window {
             onGoArtist: (t) => win.goToArtistOf(t)
             onGoAlbum: (t) => win.goToAlbumOf(t)
             // the window's close button lives in the panel's corner when it is docked
-            windowControls: win.csd && !Theme.apple
+            windowControls: win.csd && !Theme.apple && !win.phone
+            collapsible: win.phone
             allWindowButtons: win.prefs.winbuttons === "all"
             window: win
             MouseArea { anchors { left: parent.left; right: parent.right; top: parent.top } height: 46; z: -1; onPressed: win.startSystemMove(); onDoubleClicked: win.visibility === Window.Maximized ? win.showNormal() : win.showMaximized() }
@@ -1535,8 +1549,9 @@ Window {
 
         PlayerBar {
             id: playerBar
-            // Kept only for its toggle(): the player lives in the right panel.
-            visible: false
+            // Wide windows: kept only for its toggle(), the player lives in the
+            // right panel. Phones: the mini player at the bottom.
+            visible: win.phone && !win.phonePlayerOpen && !win.lyricsMode && !win.practicing && !!player.current
             anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
             track: player.current
             playing: media.playbackState === MediaPlayer.PlayingState
@@ -1549,7 +1564,7 @@ Window {
             onNext: player.next()
             onPrev: player.prev()
             onSeek: (ms) => player.seekTo(ms)
-            onExpand: { if (win.wide) { win.panelOpen = true; library.setSetting("panel", "1") } else win.lyricsMode = true }
+            onExpand: { if (win.phone) win.phonePlayerOpen = true; else if (win.wide) { win.panelOpen = true; library.setSetting("panel", "1") } else win.lyricsMode = true }
             onLyrics: win.lyricsMode = !win.lyricsMode
             onToggleShuffle: player.toggleShuffle()
             onCycleRepeat: player.cycleRepeat()

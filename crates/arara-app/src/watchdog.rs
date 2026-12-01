@@ -62,6 +62,7 @@ pub fn start() {
 
 fn report(stalled_ms: u64) {
     let step = STEP.lock().map(|s| s.clone()).unwrap_or_default();
+    #[cfg_attr(not(target_os = "linux"), allow(unused_mut))]
     let mut out = format!(
         "Arara Music {} travou: a interface não responde há {} s.\nÚltima etapa: {}\n\n",
         env!("CARGO_PKG_VERSION"),

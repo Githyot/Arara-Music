@@ -81,11 +81,19 @@ Rectangle {
 
     // Top bar: hide-panel on the left, the window's close button on the right (GNOME CSD).
     property bool windowControls: false
+    property bool collapsible: false
     signal closeWindow()
     Item {
         id: closeBtn
         anchors { left: parent.left; right: parent.right; top: parent.top }
         height: 46
+        // Phone: the player opens over the page; this arrow puts it away.
+        FlatButton {
+            visible: panel.collapsible
+            anchors { left: parent.left; leftMargin: 8; verticalCenter: parent.verticalCenter }
+            icon: "pan-down"; circular: true; iconColor: "white"; tip: "Fechar o player"
+            onClicked: panel.close()
+        }
         WindowControls {
             visible: panel.windowControls
             anchors { right: parent.right; rightMargin: Theme.fluent ? 0 : 6; top: Theme.fluent ? parent.top : undefined; verticalCenter: Theme.fluent ? undefined : parent.verticalCenter }

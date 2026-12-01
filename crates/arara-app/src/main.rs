@@ -3,10 +3,13 @@
 
 mod bridge;
 mod cypher;
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "ios")))]
 mod desktop;
 #[cfg(windows)]
 #[path = "desktop_win.rs"]
+mod desktop;
+#[cfg(target_os = "ios")]
+#[path = "desktop_ios.rs"]
 mod desktop;
 mod models;
 mod watchdog;
@@ -16,6 +19,26 @@ use cxx_qt_lib::{QGuiApplication, QQmlApplicationEngine, QString, QUrl};
 extern "C" {
     /// cpp/cypher/register.cpp: microfone do Arara Cypher para o QML.
     fn arara_cypher_register_types();
+}
+
+/// iOS: packaging/ios/main.mm prepares the audio session and calls this
+/// (the Rust code is a static library there, see crates/arara-ios).
+#[cfg(target_os = "ios")]
+#[no_mangle]
+pub extern "C" fn arara_main() -> i32 {
+    // The app may only write inside its sandbox: Library/Application Support
+    // for the database, Library/Caches for covers and Documents for music
+    // (visible in the Files app and in Finder/iTunes file sharing).
+    if let Some(home) = std::env::var_os("HOME") {
+        let home = std::path::PathBuf::from(home);
+        let lib = home.join("Library");
+        std::env::set_var("XDG_DATA_HOME", lib.join("Application Support"));
+        std::env::set_var("XDG_CONFIG_HOME", lib.join("Preferences"));
+        std::env::set_var("XDG_CACHE_HOME", lib.join("Caches"));
+        std::env::set_var("XDG_STATE_HOME", lib.join("Application Support"));
+    }
+    main();
+    0
 }
 
 fn main() {

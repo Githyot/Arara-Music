@@ -54,7 +54,16 @@ Popup {
     readonly property bool isLocal: !!track && !track.remote
     readonly property real wantedHeight: (showPlaylists ? lists.implicitHeight : main.implicitHeight) + 12
 
+    // Where the menu was asked to open. The Column inside only measures
+    // itself after the popup is shown, so on the first open wantedHeight is
+    // still 0 here and a tall menu ran off the bottom of the window: place
+    // it again once its real height is known.
+    property real anchorX: 0
+    property real anchorY: 0
+    onWantedHeightChanged: if (visible) place(anchorX, anchorY)
+
     function place(x, y) {
+        anchorX = x; anchorY = y
         var h = Math.min(wantedHeight, parent.height - 16)
         menu.x = Math.max(8, Math.min(x, parent.width - width - 8))
         menu.y = Math.max(8, Math.min(y, parent.height - h - 8))
