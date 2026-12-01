@@ -55,5 +55,10 @@ set_target_properties(AraraMusic PROPERTIES
     # Controls, Layouts, Dialogs, QtMultimedia, Qt.labs.settings...).
     QT_QML_ROOT_PATH "${ARARA_APP_DIR}/qml")
 
+# Áudio pelo AVFoundation do próprio iOS; o plugin FFmpeg do Qt precisaria
+# das bibliotecas do FFmpeg, que não vêm com o Qt para iOS.
+qt_import_plugins(AraraMusic
+    INCLUDE Qt6::QDarwinMediaPlugin
+    EXCLUDE Qt6::QFFmpegMediaPlugin)
 qt_import_qml_plugins(AraraMusic)
 qt_finalize_executable(AraraMusic)
