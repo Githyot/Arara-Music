@@ -674,7 +674,9 @@ fn system_prefers_dark() -> bool {
     }
     #[cfg(windows)]
     return desktop::windows_prefers_dark().unwrap_or(false);
-    #[cfg(not(windows))]
+    #[cfg(target_os = "ios")]
+    return desktop::ios_prefers_dark();
+    #[cfg(not(any(windows, target_os = "ios")))]
     std::process::Command::new("gsettings")
         .args(["get", "org.gnome.desktop.interface", "color-scheme"])
         .output()
@@ -690,7 +692,11 @@ fn default_music_dir() -> String {
     return directories::UserDirs::new()
         .and_then(|d| d.audio_dir().map(|p| p.to_string_lossy().into_owned()))
         .unwrap_or_else(|| format!("{}\\Music", std::env::var("USERPROFILE").unwrap_or_default()));
-    #[cfg(not(windows))]
+    // iOS: the app's Documents folder, which the Files app and Finder show as
+    // "Arara Music" (UIFileSharingEnabled in packaging/ios/Info.plist).
+    #[cfg(target_os = "ios")]
+    return format!("{}/Documents", std::env::var("HOME").unwrap_or_default());
+    #[cfg(not(any(windows, target_os = "ios")))]
     std::process::Command::new("xdg-user-dir")
         .arg("MUSIC")
         .output()
@@ -881,12 +887,14 @@ impl qobject::Library {
                 }
             }
             let target = p.to_path_buf();
-            #[cfg(not(windows))]
+            #[cfg(not(any(windows, target_os = "ios")))]
             let _ = std::process::Command::new("gio").arg("open").arg(&target).spawn().or_else(|_| {
                 std::process::Command::new("xdg-open").arg(&target).spawn()
             });
             #[cfg(windows)]
             let _ = std::process::Command::new("explorer").arg(&target).spawn();
+            #[cfg(target_os = "ios")]
+            let _ = target;
         });
     }
 

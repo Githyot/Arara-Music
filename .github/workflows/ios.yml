@@ -1,0 +1,68 @@
+# Gera o .ipa do Arara Music para iPhone/iPad num Mac do GitHub.
+# Roda à mão (aba Actions › iOS › Run workflow) ou quando o código do iOS
+# muda. O .ipa sai sem assinatura, em "Artifacts" no fim da execução.
+name: iOS
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "packaging/ios/**"
+      - "crates/arara-ios/**"
+      - "crates/arara-app/src/desktop_ios.rs"
+      - ".github/workflows/ios.yml"
+
+jobs:
+  ipa:
+    runs-on: macos-15
+    timeout-minutes: 90
+    env:
+      QT_VERSION: 6.8.3
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Rust para iOS
+        run: rustup target add aarch64-apple-ios
+
+      - name: Cache do Qt
+        id: qt-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/Qt
+          key: qt-${{ env.QT_VERSION }}-ios-macos-v1
+
+      - name: Qt para iOS (aqt)
+        if: steps.qt-cache.outputs.cache-hit != 'true'
+        run: |
+          python3 -m pip install --break-system-packages aqtinstall
+          python3 -m aqt install-qt mac desktop "$QT_VERSION" clang_64 -O ~/Qt -m qtmultimedia
+          python3 -m aqt install-qt mac ios "$QT_VERSION" ios -O ~/Qt -m qtmultimedia
+
+      - name: Cache do Cargo
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: cargo-ios-${{ hashFiles('Cargo.lock') }}
+
+      - name: Gerar .ipa
+        run: |
+          set -o pipefail
+          QT_IOS=~/Qt/$QT_VERSION/ios packaging/ios/build.sh 2>&1 | tee build-ios.log
+
+      - name: Mostrar o erro
+        if: failure()
+        run: |
+          # As últimas linhas do log viram um aviso visível no resumo do PR.
+          tail -c 60000 build-ios.log | grep -v '^\s*$' | tail -60 > tail.log || true
+          msg=$(sed -e 's/%/%25/g' tail.log | awk '{printf "%s%%0A", $0}')
+          echo "::error title=Build iOS falhou::$msg"
+
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: Arara-Music-iOS
+          path: dist/*.ipa
+          if-no-files-found: error
