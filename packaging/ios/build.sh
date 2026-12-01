@@ -9,6 +9,8 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 QT_IOS="${QT_IOS:-$HOME/Qt/6.8.3/ios}"
+# O Qt do Mac (ferramentas moc, rcc, qmlcachegen...) ao lado do Qt para iOS.
+QT_HOST="${QT_HOST:-$(dirname "$QT_IOS")/macos}"
 BUILD="${BUILD:-$ROOT/build/ios}"
 TARGET="${RUST_TARGET:-aarch64-apple-ios}"
 VERSION="$(sed -n 's/^version = "\(.*\)"/\1/p' "$ROOT/Cargo.toml" | head -1)"
@@ -33,6 +35,7 @@ RUST_LIB="$ROOT/target/$TARGET/release/libarara_ios.a"
 echo "== 2/3 Projeto Xcode (Qt + app)"
 "$QT_IOS/bin/qt-cmake" -G Xcode \
     -S "$ROOT/packaging/ios" -B "$BUILD/xcode" \
+    -DQT_HOST_PATH="$QT_HOST" \
     -DARARA_RUST_LIB="$RUST_LIB" \
     -DARARA_CXXQT_EXPORT="$BUILD/cxxqt" \
     -DCMAKE_OSX_ARCHITECTURES=arm64

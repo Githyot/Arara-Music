@@ -22,7 +22,10 @@ Rectangle {
     signal expand()
     signal lyrics()
 
-    height: 78
+    // Phone: cover and title on the left, play/next on the right; a tap on
+    // the title opens the full player.
+    readonly property bool compact: width < 600
+    height: compact ? 64 : 78
     color: Theme.headerBg
     Rectangle { anchors { left: parent.left; right: parent.right; top: parent.top } height: 1; color: Theme.border; opacity: 0.6 }
 
@@ -48,7 +51,7 @@ Rectangle {
     Row {
         anchors { left: parent.left; leftMargin: 12; verticalCenter: parent.verticalCenter; verticalCenterOffset: 4 }
         spacing: 12
-        width: parent.width / 2 - 100
+        width: bar.compact ? parent.width - 12 - 112 : parent.width / 2 - 100
         CoverArt { width: 48; height: 48; decode: 96; source: bar.track ? bar.track.cover : "" }
         Column {
             anchors.verticalCenter: parent.verticalCenter
@@ -62,9 +65,18 @@ Rectangle {
         }
         MouseArea { width: 1; height: 1 }
     }
-    MouseArea { anchors { left: parent.left; top: parent.top; bottom: parent.bottom } width: parent.width / 2 - 100; onClicked: bar.expand(); cursorShape: Qt.PointingHandCursor }
+    MouseArea { anchors { left: parent.left; top: parent.top; bottom: parent.bottom } width: bar.compact ? parent.width - 112 : parent.width / 2 - 100; onClicked: bar.expand(); cursorShape: Qt.PointingHandCursor }
 
     Row {
+        visible: bar.compact
+        anchors { right: parent.right; rightMargin: 12; verticalCenter: parent.verticalCenter; verticalCenterOffset: 4 }
+        spacing: 8
+        FlatButton { icon: bar.playing ? "pause" : "play"; circular: true; suggested: true; size: 40; onClicked: bar.toggle() }
+        FlatButton { icon: "next"; circular: true; onClicked: bar.next() }
+    }
+
+    Row {
+        visible: !bar.compact
         anchors.centerIn: parent
         anchors.verticalCenterOffset: 4
         spacing: 8
@@ -76,6 +88,7 @@ Rectangle {
     }
 
     Row {
+        visible: !bar.compact
         anchors { right: parent.right; rightMargin: 12; verticalCenter: parent.verticalCenter; verticalCenterOffset: 4 }
         spacing: 6
         Text {

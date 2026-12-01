@@ -183,6 +183,7 @@ pub fn ios_prefers_dark() -> bool {
     unsafe { arara_ios_prefers_dark() == 1 }
 }
 
+#[allow(dead_code)]
 pub fn read_appearance() -> Appearance {
     Appearance { dark: Some(ios_prefers_dark()), accent: None }
 }
