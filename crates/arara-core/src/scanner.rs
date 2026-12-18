@@ -432,7 +432,7 @@ pub fn scan(
 
         // 3. Remove local tracks whose files are gone (remote tracks belong to their server's sync).
         stats.removed = crate::db::delete_tracks_where(&txn, |path| {
-            !path.starts_with(crate::remote::PREFIX)
+            !crate::remote::is_remote(path)
                 && !seen_paths.contains(path)
                 && !unreliable.iter().any(|r| path.starts_with(r.as_str()))
         })?;

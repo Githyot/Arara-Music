@@ -581,6 +581,29 @@ pub mod qobject {
         #[qsignal]
         #[cxx_name = "mediaCommand"]
         fn media_command(self: Pin<&mut Library>, command: QString, arg: i64);
+
+        /// iPhone/iPad: the Music app library (songs synced by iTunes/Finder).
+        /// JSON: {"access": "unsupported"|"ask"|"denied"|"restricted"|"ok",
+        /// "busy": bool, "last": {"tracks", "protected", "cloud", "at"}, "error"?}
+        #[qinvokable]
+        #[cxx_name = "musicAppJson"]
+        fn music_app_json(self: &Library) -> QString;
+
+        /// Asks iOS for permission the first time, then reads the Music app
+        /// library in the background (skipped when unchanged, unless `force`).
+        #[qinvokable]
+        #[cxx_name = "syncMusicApp"]
+        fn sync_music_app(self: Pin<&mut Library>, force: bool);
+
+        /// Takes the Music app songs out of Arara (they stay in the Music app).
+        #[qinvokable]
+        #[cxx_name = "forgetMusicApp"]
+        fn forget_music_app(self: Pin<&mut Library>);
+
+        /// The Music app reading started or ended; `json` is musicAppJson().
+        #[qsignal]
+        #[cxx_name = "musicAppChanged"]
+        fn music_app_changed(self: Pin<&mut Library>, json: QString);
     }
 
     impl cxx_qt::Threading for Library {}
@@ -729,6 +752,10 @@ fn now() -> i64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs() as i64
 }
 
+/// A Music app reading is running / another was asked for meanwhile.
+static MUSIC_APP_BUSY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static MUSIC_APP_AGAIN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 fn qs(s: &str) -> QString {
     QString::from(s)
 }
@@ -770,6 +797,17 @@ impl qobject::Library {
         // (the writer lock makes this wait for the local scan).
         crate::watchdog::step("sincronizando servidores");
         self.as_mut().sync_servers(-1);
+        // iPhone/iPad: songs synced to the Music app by iTunes/Finder.
+        if crate::music_app::access() != crate::music_app::Access::Unsupported
+            && self.db.as_ref().and_then(|d| d.get_kv("pref:musiclib").ok().flatten()).as_deref() != Some("0")
+        {
+            crate::watchdog::step("lendo o app Música");
+            self.as_mut().sync_music_app(false);
+            let qt = self.qt_thread();
+            crate::music_app::watch(move || {
+                let _ = qt.queue(|o| o.sync_music_app(false));
+            });
+        }
         // Search by lyrics: index the lyrics saved before 0.7.45 (once), off the UI thread.
         let db_path = self.db_path.clone();
         std::thread::spawn(move || {
@@ -2111,7 +2149,7 @@ impl qobject::Library {
             });
             let json = match row {
                 None => serde_json::json!({ "error": "decode" }),
-                Some((path, _)) if path.starts_with(remote::PREFIX) => serde_json::json!({ "error": "remote" }),
+                Some((path, _)) if remote::is_remote(&path) => serde_json::json!({ "error": "remote" }),
                 Some((path, mtime)) => {
                     let q = qt.clone();
                     let mut progress = move |p: f32| {
@@ -2372,6 +2410,124 @@ impl qobject::Library {
         self.as_mut().servers_changed();
         self.as_mut().library_changed();
         self.as_mut().playlists_changed();
+    }
+
+    pub fn music_app_json(&self) -> QString {
+        let last: serde_json::Value = self
+            .db
+            .as_ref()
+            .and_then(|d| d.get_kv("devicelib:last").ok().flatten())
+            .and_then(|j| serde_json::from_str(&j).ok())
+            .unwrap_or(serde_json::Value::Null);
+        let error = self.db.as_ref().and_then(|d| d.get_kv("devicelib:error").ok().flatten()).unwrap_or_default();
+        qs(&json!({
+            "access": crate::music_app::access().as_str(),
+            "busy": MUSIC_APP_BUSY.load(std::sync::atomic::Ordering::SeqCst),
+            "last": last,
+            "error": error,
+        })
+        .to_string())
+    }
+
+    pub fn sync_music_app(mut self: Pin<&mut Self>, force: bool) {
+        use crate::music_app::{self as ma, Access};
+        use std::sync::atomic::Ordering;
+        match ma::access() {
+            Access::Unsupported => return,
+            Access::Granted => {}
+            Access::NotAsked => {
+                // The iOS permission prompt; once answered, come back here.
+                let qt = self.qt_thread();
+                ma::request(move |a| {
+                    let _ = qt.queue(move |mut o| {
+                        if a == Access::Granted {
+                            o.as_mut().sync_music_app(true);
+                        } else {
+                            let j = o.music_app_json();
+                            o.as_mut().music_app_changed(j);
+                        }
+                    });
+                });
+                return;
+            }
+            Access::Denied | Access::Restricted => {
+                let j = self.music_app_json();
+                self.as_mut().music_app_changed(j);
+                return;
+            }
+        }
+        if MUSIC_APP_BUSY.swap(true, Ordering::SeqCst) {
+            MUSIC_APP_AGAIN.store(true, Ordering::SeqCst);
+            return;
+        }
+        let j = self.music_app_json();
+        self.as_mut().music_app_changed(j);
+        let qt = self.qt_thread();
+        let db_path = self.db_path.clone();
+        let covers_dir = self.covers_dir.clone();
+        std::thread::spawn(move || {
+            let res = (|| -> Result<Option<arara_core::devicelib::SyncStats>, String> {
+                let mut db = Db::open(&db_path).map_err(|e| e.to_string())?;
+                let modified = ma::modified();
+                let seen = db.get_kv("devicelib:modified").ok().flatten();
+                if !force && modified > 0.0 && seen.as_deref() == Some(modified.to_string().as_str()) {
+                    return Ok(None);
+                }
+                let raw = ma::listing().ok_or("sem permissão para ler o app Música")?;
+                let listing: arara_core::devicelib::Listing = serde_json::from_str(&raw).map_err(|e| e.to_string())?;
+                let covers = CoverCache::new(&covers_dir).map_err(|e| e.to_string())?;
+                let stats = arara_core::devicelib::sync(&mut db, &covers, &listing, ma::artwork).map_err(|e| e.to_string())?;
+                let _ = db.set_kv("devicelib:modified", &listing.modified.to_string());
+                let _ = db.set_kv("devicelib:last", &stats.to_json().to_string());
+                let _ = db.set_kv("devicelib:error", "");
+                Ok(Some(stats))
+            })();
+            if let Err(e) = &res {
+                if let Ok(db) = Db::open(&db_path) {
+                    let _ = db.set_kv("devicelib:error", e);
+                }
+            }
+            let _ = qt.queue(move |mut o| {
+                MUSIC_APP_BUSY.store(false, Ordering::SeqCst);
+                match res {
+                    Ok(Some(s)) => {
+                        log::info!("app Música: {} músicas, {} gravadas, {} removidas, {} capas, {} ms", s.tracks, s.written, s.removed, s.covers, s.elapsed_ms);
+                        if s.written > 0 || s.removed > 0 || s.covers > 0 {
+                            o.as_mut().refresh_counts();
+                            o.as_mut().library_changed();
+                            o.as_mut().playlists_changed();
+                        }
+                    }
+                    Ok(None) => {}
+                    Err(e) => o.as_mut().set_status(qs(&format!("App Música: {e}"))),
+                }
+                let j = o.music_app_json();
+                o.as_mut().music_app_changed(j);
+                if MUSIC_APP_AGAIN.swap(false, Ordering::SeqCst) {
+                    o.as_mut().sync_music_app(false);
+                }
+            });
+        });
+    }
+
+    pub fn forget_music_app(mut self: Pin<&mut Self>) {
+        let removed = Db::open(&self.db_path).and_then(|mut db| {
+            let n = arara_core::devicelib::forget(&mut db)?;
+            db.set_kv("devicelib:modified", "")?;
+            db.set_kv("devicelib:last", "")?;
+            Ok(n)
+        });
+        match removed {
+            Ok(n) if n > 0 => {
+                self.as_mut().refresh_counts();
+                self.as_mut().library_changed();
+                self.as_mut().playlists_changed();
+            }
+            Ok(_) => {}
+            Err(e) => self.as_mut().set_status(qs(&format!("App Música: {e}"))),
+        }
+        let j = self.music_app_json();
+        self.as_mut().music_app_changed(j);
     }
 
     fn reload_resolver(mut self: Pin<&mut Self>) {

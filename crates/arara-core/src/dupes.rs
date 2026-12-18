@@ -41,7 +41,7 @@ impl Copy {
     }
 
     pub fn is_remote(&self) -> bool {
-        self.path.starts_with(crate::remote::PREFIX)
+        crate::remote::is_remote(&self.path)
     }
 
     /// kbit/s from the tag, or estimated from file size and length.

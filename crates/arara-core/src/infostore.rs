@@ -105,7 +105,7 @@ pub fn album_dir(db: &Db, album_id: i64) -> Option<PathBuf> {
 fn artist_albums(db: &Db, artist_id: i64) -> Vec<i64> {
     let Ok(mut st) = db.conn.prepare(
         "SELECT a.id FROM albums a JOIN tracks t ON t.album_id = a.id
-         WHERE a.artist_id = ?1 AND t.path NOT LIKE 'remote://%'
+         WHERE a.artist_id = ?1 AND t.path NOT LIKE 'remote://%' AND t.path NOT LIKE 'ipod-library://%'
          GROUP BY a.id ORDER BY SUM(t.play_count) DESC, a.id",
     ) else {
         return vec![];
@@ -375,7 +375,7 @@ pub fn prefetch_list(db: &Db) -> Vec<(&'static str, i64)> {
     let mut out = vec![];
     let Ok(mut st) = db.conn.prepare(
         "SELECT a.id, a.artist_id FROM albums a JOIN tracks t ON t.album_id = a.id
-         WHERE t.path NOT LIKE 'remote://%'
+         WHERE t.path NOT LIKE 'remote://%' AND t.path NOT LIKE 'ipod-library://%'
          GROUP BY a.id ORDER BY SUM(t.play_count) DESC, MAX(t.last_played) DESC, a.id",
     ) else {
         return out;

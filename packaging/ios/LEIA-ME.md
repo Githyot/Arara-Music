@@ -10,6 +10,16 @@ O que muda no iOS:
   **Arquivos** (Neste iPhone › Arara Music) e no Finder do Mac/iTunes no
   Windows (compartilhamento de arquivos). Copie as músicas para lá; o app
   indexa sozinho. Servidores Navidrome/Jellyfin funcionam como no computador.
+- **App Música (iTunes/Finder)**: as músicas que você sincroniza com o iPhone
+  pelo iTunes (Windows) ou pelo Finder (Mac) aparecem no Arara junto com as
+  outras (`musiclibrary.mm` + `arara-core/src/devicelib.rs`). Nada é copiado:
+  o player do iOS toca direto pelo endereço `ipod-library://` de cada música.
+  Na primeira vez o iPhone pede permissão. Ficam de fora, e são contadas em
+  Preferências › Biblioteca, as músicas do **Apple Music** (protegidas pela
+  Apple: só o app Música toca) e as que estão **só no iCloud** (baixe no app
+  Música para aparecerem). O Arara relê sozinho quando a biblioteca muda.
+  Sem arquivo próprio, essas músicas não têm editor de tags que grave no
+  arquivo, mixagem por análise, karaokê sem voz nem letra salva ao lado.
 - **Tela bloqueada e Central de Controle**: capa, título, tocar/pausar,
   próxima/anterior e arrastar a posição (`nowplaying.mm`), no lugar do MPRIS
   do Linux.

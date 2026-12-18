@@ -267,7 +267,7 @@ impl Db {
     fn folder_groups(&self) -> Result<Vec<GroupRow>> {
         let mut st = self.conn.prepare(
             "SELECT t.path, COALESCE(a.cover_hash, t.cover_hash) FROM tracks t LEFT JOIN albums a ON a.id = t.album_id
-             WHERE t.path NOT LIKE 'remote://%' AND t.dup_of IS NULL",
+             WHERE t.path NOT LIKE 'remote://%' AND t.path NOT LIKE 'ipod-library://%' AND t.dup_of IS NULL",
         )?;
         let mut map: std::collections::BTreeMap<String, (i64, Option<String>)> = Default::default();
         for r in st.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, Option<String>>(1)?)))? {

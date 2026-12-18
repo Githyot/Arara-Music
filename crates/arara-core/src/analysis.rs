@@ -359,7 +359,7 @@ pub fn cached_or_analyze(db: &crate::db::Db, track_id: i64) -> Option<Analysis> 
         .conn
         .query_row("SELECT path, mtime FROM tracks WHERE id=?1", [track_id], |r| Ok((r.get(0)?, r.get(1)?)))
         .ok()?;
-    if path.starts_with(crate::remote::PREFIX) {
+    if crate::remote::is_remote(&path) {
         return None; // would mean downloading the whole song
     }
     let cached: Option<(i64, i64, String)> = db

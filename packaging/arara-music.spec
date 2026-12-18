@@ -5,7 +5,7 @@
 %{!?_metainfodir:%global _metainfodir %{_datadir}/metainfo}
 
 Name:           arara-music
-Version:        0.7.54
+Version:        0.7.55
 Release:        1%{?dist}
 Summary:        Player de música leve para GNOME, com letras sincronizadas
 License:        GPL-3.0-or-later
@@ -48,6 +48,9 @@ install -Dm644 %{_sourcedir}/LICENSE %{buildroot}%{_datadir}/licenses/%{name}/LI
 %{_datadir}/icons/hicolor/scalable/apps/io.github.Githyot.AraraMusic.svg
 
 %changelog
+* Thu Dec 17 2026 Arara Music <noreply@anthropic.com> - 0.7.55-1
+- iPhone/iPad: lê a biblioteca do app Música (músicas sincronizadas pelo iTunes ou Finder) e toca direto de lá, sem copiar; as do Apple Music (protegidas) e as que estão só no iCloud ficam de fora e são contadas em Preferências › Biblioteca; relê sozinho quando a biblioteca muda
+
 * Tue Dec 01 2026 Arara Music <noreply@anthropic.com> - 0.7.54-1
 - Versão para iPhone e iPad (packaging/ios); layout de celular em janelas estreitas (mini player embaixo, player em tela cheia, toque longo abre o menu); o menu da música não sai mais da janela na primeira vez; o botão + de playlists e servidores responde de novo (a barra de rolagem cobria o botão); a capa na tela da letra estreita não fica embaixo dos botões
 

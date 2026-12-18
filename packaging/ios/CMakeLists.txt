@@ -2,7 +2,7 @@
 # (crates/arara-ios, já compilada por build.sh) ao Qt para iOS.
 # Use packaging/ios/build.sh em vez de chamar isto direto.
 cmake_minimum_required(VERSION 3.22)
-project(AraraMusic VERSION 0.7.54 LANGUAGES C CXX OBJC OBJCXX)
+project(AraraMusic VERSION 0.7.55 LANGUAGES C CXX OBJC OBJCXX)
 
 find_package(Qt6 6.8 REQUIRED COMPONENTS Core Gui Network Qml Quick QuickControls2 Multimedia Svg)
 
@@ -23,6 +23,7 @@ set(ARARA_ASSETS "${CMAKE_CURRENT_SOURCE_DIR}/Assets.xcassets")
 qt_add_executable(AraraMusic MACOSX_BUNDLE
     main.mm
     nowplaying.mm
+    musiclibrary.mm
     ${ARARA_INIT_OBJECTS}
     ${ARARA_ASSETS})
 
