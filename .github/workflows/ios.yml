@@ -55,6 +55,17 @@ jobs:
           set -o pipefail
           QT_IOS=~/Qt/$QT_VERSION/ios packaging/ios/build.sh 2>&1 | tee build-ios.log
 
+      - name: Plugins QML encontrados
+        if: always()
+        run: |
+          f=build/ios/xcode/.qt/qml_imports/AraraMusic_conf.cmake
+          if [ -f "$f" ]; then
+            plugins=$(grep -o 'PLUGIN;[A-Za-z0-9_]*' "$f" | cut -d';' -f2 | sort -u | tr '\n' ' ')
+            echo "::notice title=Plugins QML ligados ao app::${plugins:-nenhum}"
+          else
+            echo "::warning title=Plugins QML::$f não existe"
+          fi
+
       - name: Mostrar o erro
         if: failure()
         run: |
