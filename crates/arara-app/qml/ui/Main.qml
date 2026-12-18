@@ -18,7 +18,7 @@ Window {
     minimumWidth: mobile ? 0 : 720; minimumHeight: mobile ? 0 : 520
     visible: true
     title: "Arara Music"
-    color: "transparent"
+    color: mobile ? Theme.windowBg : "transparent"  // iPhone: nada atrás da janela
     // CSD like GNOME apps; pass --ssd to fall back to server-side decorations.
     readonly property bool csd: !mobile && Qt.application.arguments.indexOf("--ssd") < 0
     flags: csd ? (Qt.Window | Qt.FramelessWindowHint) : Qt.Window

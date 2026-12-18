@@ -28,6 +28,10 @@ O que muda no iOS:
 - **Tema claro/escuro** segue o do iPhone.
 - **Afinador (aba Estudos)** pede o microfone na primeira vez.
 
+- **Diário**: o app escreve `arara-diario.txt` na pasta dele (app Arquivos ›
+  Neste iPhone › Arara Music) com os avisos do Qt/QML, os passos da abertura
+  e a pilha se ele fechar sozinho. Mande esse arquivo quando algo der errado.
+
 ## Gerar o .ipa
 
 ### Pelo GitHub (sem Mac)
