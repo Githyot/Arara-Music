@@ -118,8 +118,10 @@ pub fn parse_path(path: &str) -> Option<(i64, &str)> {
     Some((s.parse().ok()?, id))
 }
 
+/// A song with no file of its own on this computer: on a server, or in the
+/// phone's Music app (see devicelib.rs). Tags, folders and analysis skip it.
 pub fn is_remote(path: &str) -> bool {
-    path.starts_with(PREFIX)
+    path.starts_with(PREFIX) || crate::devicelib::is_device(path)
 }
 
 fn normalize_url(url: &str) -> String {
@@ -652,6 +654,8 @@ impl Resolver {
     pub fn url(&self, path: &str) -> String {
         match parse_path(path) {
             Some((sid, item)) => self.servers.get(&sid).map(|s| stream_url(s, item)).unwrap_or_default(),
+            // The system player opens the Music app's songs by this URL.
+            None if crate::devicelib::is_device(path) => path.to_string(),
             None => file_url(path),
         }
     }

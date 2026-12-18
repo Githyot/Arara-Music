@@ -148,11 +148,11 @@ Rectangle {
         anchors { right: parent.right; rightMargin: 8; verticalCenter: parent.verticalCenter }
         spacing: 2
         Icon {
-            visible: !!(row.track && row.track.remote) && row.width >= 380
+            visible: !!(row.track && row.track.remote) && !String(row.track.url || "").startsWith("ipod-library:") && row.width >= 380
             anchors.verticalCenter: parent.verticalCenter
             name: "cloud"; size: 14; color: row.dimC; opacity: 0.8
         }
-        Item { visible: !!(row.track && row.track.remote) && row.width >= 380; width: 4; height: 1 }
+        Item { visible: !!(row.track && row.track.remote) && !String(row.track.url || "").startsWith("ipod-library:") && row.width >= 380; width: 4; height: 1 }
         // Quality badge (Hi-Res / Sem perdas), from the file's format
         Rectangle {
             visible: !!(row.track && row.track.quality) && row.width > 520

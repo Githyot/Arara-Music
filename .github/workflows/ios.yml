@@ -15,6 +15,9 @@ on:
 jobs:
   ipa:
     runs-on: macos-15
+    # Para publicar o .ipa num pre-release (link direto, sem login).
+    permissions:
+      contents: write
     timeout-minutes: 90
     env:
       QT_VERSION: 6.8.3
@@ -52,6 +55,17 @@ jobs:
           set -o pipefail
           QT_IOS=~/Qt/$QT_VERSION/ios packaging/ios/build.sh 2>&1 | tee build-ios.log
 
+      - name: Plugins QML encontrados
+        if: always()
+        run: |
+          f=build/ios/xcode/.qt/qml_imports/AraraMusic_conf.cmake
+          if [ -f "$f" ]; then
+            plugins=$(grep -o 'PLUGIN;[A-Za-z0-9_]*' "$f" | cut -d';' -f2 | sort -u | tr '\n' ' ')
+            echo "::notice title=Plugins QML ligados ao app::${plugins:-nenhum}"
+          else
+            echo "::warning title=Plugins QML::$f não existe"
+          fi
+
       - name: Mostrar o erro
         if: failure()
         run: |
@@ -66,3 +80,22 @@ jobs:
           name: Arara-Music-iOS
           path: dist/*.ipa
           if-no-files-found: error
+
+      # Link direto para baixar no iPhone/computador, sem login nem zip:
+      # https://github.com/<repo>/releases/download/ios-<versão>/Arara-Music-<versão>-iOS.ipa
+      - name: Publicar .ipa (pre-release ios-<versão>)
+        if: success()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          IPA=$(ls dist/*.ipa | head -1)
+          VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          TAG="ios-$VERSION"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$IPA" --clobber
+          else
+            gh release create "$TAG" "$IPA" --prerelease --target "$GITHUB_SHA" \
+              --title "Arara Music $VERSION para iPhone/iPad (teste)" \
+              --notes "Versão de teste, sem assinatura: instale com AltStore ou Sideloadly (veja packaging/ios/LEIA-ME.md)."
+          fi
+          echo "Link direto: https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/$(basename "$IPA")"

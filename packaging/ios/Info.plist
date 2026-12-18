@@ -53,6 +53,9 @@
 	<true/>
 	<key>LSSupportsOpeningDocumentsInPlace</key>
 	<true/>
+	<!-- Ler as músicas do app Música (sincronizadas pelo iTunes/Finder). -->
+	<key>NSAppleMusicUsageDescription</key>
+	<string>Para tocar no Arara as músicas que você sincronizou com o iPhone pelo iTunes ou pelo Finder.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>O afinador da aba Estudos usa o microfone para ouvir o seu instrumento.</string>
 	<key>NSAppTransportSecurity</key>

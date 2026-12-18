@@ -282,7 +282,7 @@ pub fn fields(db: &Db, track_id: i64) -> Result<Option<EditableFields>> {
     let Some(d) = TrackData::load(&db.conn, track_id)? else { return Ok(None) };
     let overridden = override_for(&db.conn, &d.path)?.is_some();
     Ok(Some(EditableFields {
-        local: !d.path.starts_with(crate::remote::PREFIX),
+        local: !crate::remote::is_remote(&d.path),
         overridden,
         title: d.title,
         artist: d.artist,
@@ -328,7 +328,7 @@ pub fn apply(
     // picture only, then carry the old one over below if the album changed.
     new.cover_hash = edit.cover_hash.clone();
 
-    let local = !old.path.starts_with(crate::remote::PREFIX);
+    let local = !crate::remote::is_remote(&old.path);
     if local && write_file {
         match write_tags(Path::new(&old.path), &new, cover.as_deref()) {
             Ok((mtime, size)) => {
@@ -388,7 +388,7 @@ pub fn revert(db: &Db, track_id: i64) -> Result<bool> {
     let path: Option<String> = db.conn.query_row("SELECT path FROM tracks WHERE id = ?1", [track_id], |r| r.get(0)).optional()?;
     let Some(path) = path else { return Ok(false) };
     let n = db.conn.execute("DELETE FROM track_overrides WHERE path = ?1", [&path])?;
-    if n > 0 && !path.starts_with(crate::remote::PREFIX) {
+    if n > 0 && !crate::remote::is_remote(&path) {
         db.conn.execute("UPDATE tracks SET mtime = 0 WHERE id = ?1", [track_id])?;
     }
     Ok(n > 0)

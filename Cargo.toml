@@ -5,7 +5,7 @@ members = ["crates/arara-core", "crates/arara-cli", "crates/arara-app", "crates/
 default-members = ["crates/arara-core", "crates/arara-cli", "crates/arara-app", "crates/cypher-core"]
 
 [workspace.package]
-version = "0.7.54"
+version = "0.7.55"
 edition = "2021"
 license = "GPL-3.0-or-later"
 

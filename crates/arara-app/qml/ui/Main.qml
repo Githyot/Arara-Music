@@ -18,7 +18,7 @@ Window {
     minimumWidth: mobile ? 0 : 720; minimumHeight: mobile ? 0 : 520
     visible: true
     title: "Arara Music"
-    color: "transparent"
+    color: mobile ? Theme.windowBg : "transparent"  // iPhone: nada atrás da janela
     // CSD like GNOME apps; pass --ssd to fall back to server-side decorations.
     readonly property bool csd: !mobile && Qt.application.arguments.indexOf("--ssd") < 0
     flags: csd ? (Qt.Window | Qt.FramelessWindowHint) : Qt.Window
@@ -49,6 +49,7 @@ Window {
         xfmanual: true, xfpause: true, xfbeat: false, xfloud: true, xflatency: 160,
         hidden: [], collapsed: ({ categories: true }), winbuttons: "close",
         edittags: true, hidedupes: true,
+        musiclib: true,         // iPhone: songs of the Music app (iTunes/Finder sync)
         hidestudypanel: false,  // aba Estudos sem o player do lado
         vocals: 0.0,            // karaoke: volume of the singer's voice (0–1)
         genius: true,           // "Significado" (Genius) on the lyrics screen
@@ -309,6 +310,16 @@ Window {
         library.heartbeat("pronto")
     }
     onFrameSwapped: if (!servicesStarted) Qt.callLater(startServices)
+    // iPhone: coming back to the app after syncing with iTunes/Finder reads
+    // the Music app again (only if it changed; see library.syncMusicApp).
+    Connections {
+        target: Qt.application
+        enabled: Qt.platform.os === "ios"
+        function onStateChanged() {
+            if (Qt.application.state === Qt.ApplicationActive && win.servicesStarted && win.prefs.musiclib)
+                library.syncMusicApp(false)
+        }
+    }
     Timer { interval: 1500; running: !win.servicesStarted; onTriggered: win.startServices() }
     // Freeze reporter: see watchdog.rs.
     Timer { interval: 1000; running: true; repeat: true; onTriggered: library.heartbeat("") }

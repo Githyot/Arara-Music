@@ -50,7 +50,28 @@ Item {
             if (dlg.motionListOpen && dlg.motionFiles !== before) dlg.refreshMotionAlbums()
         }
     }
-    onVisibleChanged: if (visible) { refreshMotion(); if (motionListOpen) refreshMotionAlbums(); refreshDupes() }
+    onVisibleChanged: if (visible) { refreshMotion(); if (motionListOpen) refreshMotionAlbums(); refreshDupes(); refreshMusicApp() }
+    // iPhone/iPad: the Music app library (see library.musicAppJson()).
+    property var musicApp: ({ access: "unsupported" })
+    function refreshMusicApp() { try { musicApp = JSON.parse(library.musicAppJson()) } catch (e) { musicApp = { access: "unsupported" } } }
+    function musicAppSummary() {
+        var m = musicApp
+        if (!get("musiclib")) return "Desligado: as músicas do app Música não aparecem no Arara"
+        if (m.access === "ask") return "O iPhone vai pedir permissão para ler a biblioteca"
+        if (m.access === "denied" || m.access === "restricted") return "O iPhone não deu permissão para ler a biblioteca"
+        if (m.busy) return "Lendo a biblioteca do app Música…"
+        if (m.error) return "Não deu para ler: " + m.error
+        var l = m.last
+        if (!l || l.tracks === undefined) return "Ainda não lido"
+        var parts = [l.tracks === 1 ? "1 música no Arara" : l.tracks + " músicas no Arara"]
+        if (l.protected > 0) parts.push(l.protected + (l.protected === 1 ? " do Apple Music ficou de fora (protegida)" : " do Apple Music ficaram de fora (protegidas)"))
+        if (l.cloud > 0) parts.push(l.cloud + (l.cloud === 1 ? " está só no iCloud: baixe no app Música para aparecer" : " estão só no iCloud: baixe no app Música para aparecerem"))
+        return parts.join(" · ")
+    }
+    Connections {
+        target: library
+        function onMusicAppChanged(json) { try { dlg.musicApp = JSON.parse(json) } catch (e) {} }
+    }
     // Repeated songs (same artist, album and title): the app shows only the best copy.
     property var dupGroups: []
     property bool dupListOpen: false
@@ -537,6 +558,40 @@ Item {
                     }
 
                     // ======== Biblioteca ========
+                    // iPhone/iPad: the Music app library (songs synced by iTunes or Finder).
+                    Group {
+                        visible: dlg.page === "library" && dlg.musicApp.access !== "unsupported"
+                        title: "App Música do iPhone"
+                        description: "As músicas que você passa pelo iTunes (Windows) ou pelo Finder (Mac) ficam no app Música. O Arara toca essas músicas direto de lá, sem copiar nada. As do Apple Music são protegidas pela Apple e só tocam no app Música."
+                        SwitchRow {
+                            title: "Mostrar as músicas do app Música"
+                            subtitle: dlg.musicAppSummary()
+                            checked: dlg.get("musiclib")
+                            onToggled: {
+                                var on = !checked
+                                dlg.set("musiclib", on)
+                                if (on) library.syncMusicApp(true)
+                                else library.forgetMusicApp()
+                            }
+                        }
+                        ButtonRow {
+                            visible: dlg.get("musiclib") && dlg.musicApp.access === "ok"
+                            enabled: !dlg.musicApp.busy
+                            title: "Ler de novo"
+                            subtitle: "O Arara já lê sozinho quando você sincroniza, mas dá para forçar aqui"
+                            button: dlg.musicApp.busy ? "Lendo…" : "Ler agora"
+                            onClicked: library.syncMusicApp(true)
+                        }
+                        ButtonRow {
+                            visible: dlg.get("musiclib") && (dlg.musicApp.access === "denied" || dlg.musicApp.access === "restricted")
+                            title: "Sem permissão"
+                            subtitle: dlg.musicApp.access === "restricted"
+                                ? "O Tempo de Uso do iPhone não deixa outros apps lerem a biblioteca"
+                                : "Libere em Ajustes › Arara Music › Mídia e Apple Music"
+                            button: "Abrir Ajustes"
+                            onClicked: Qt.openUrlExternally("app-settings:")
+                        }
+                    }
                     Group {
                         visible: dlg.page === "library"
                         title: "Informações"

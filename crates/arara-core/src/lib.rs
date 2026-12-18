@@ -7,6 +7,7 @@ pub mod explicit;
 pub mod fuzzy;
 pub mod genius;
 pub mod db;
+pub mod devicelib;
 pub mod dupes;
 pub mod edit;
 pub mod import;

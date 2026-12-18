@@ -47,6 +47,11 @@ APP="$(find "$BUILD/xcode" -path '*Release-iphoneos/AraraMusic.app' -maxdepth 4 
 [ -d "$APP" ] || { echo "AraraMusic.app não foi gerado"; exit 1; }
 rm -rf "$BUILD/Payload" && mkdir -p "$BUILD/Payload" "$ROOT/dist"
 cp -R "$APP" "$BUILD/Payload/"
+# Assinatura ad-hoc ("-"): o app continua sem conta Apple, mas o binário
+# ganha uma assinatura de código. AltStore/Sideloadly trocam por a do Apple ID
+# do usuário; sem nenhuma assinatura, alguns deles recusam o .ipa.
+codesign --force --sign - --timestamp=none --generate-entitlement-der "$BUILD/Payload/AraraMusic.app"
+codesign --verify --verbose "$BUILD/Payload/AraraMusic.app"
 IPA="$ROOT/dist/Arara-Music-$VERSION-iOS.ipa"
 rm -f "$IPA"
 (cd "$BUILD" && zip -qry "$IPA" Payload)

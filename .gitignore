@@ -1,3 +1,4 @@
 target/
 build/
 dist/
+packaging/ios/qml-imports/

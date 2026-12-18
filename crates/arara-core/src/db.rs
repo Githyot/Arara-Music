@@ -386,7 +386,7 @@ pub fn pick_album_covers(c: &Connection) -> Result<usize> {
     let rows: Vec<Row> = {
         let mut st = c.prepare(
             "SELECT album_id, path, art_hash, folder_art FROM tracks
-             WHERE album_id IS NOT NULL AND path NOT LIKE 'remote://%'",
+             WHERE album_id IS NOT NULL AND path NOT LIKE 'remote://%' AND path NOT LIKE 'ipod-library://%'",
         )?;
         let it = st.query_map([], |r| {
             let path: String = r.get(1)?;
@@ -494,7 +494,7 @@ impl Db {
                  ALTER TABLE tracks ADD COLUMN bit_depth INTEGER;
                  ALTER TABLE tracks ADD COLUMN bitrate INTEGER;
                  UPDATE tracks SET added_at = mtime;
-                 UPDATE tracks SET mtime = 0 WHERE path NOT LIKE 'remote://%';",
+                 UPDATE tracks SET mtime = 0 WHERE path NOT LIKE 'remote://%' AND path NOT LIKE 'ipod-library://%';",
             )?;
         }
         let has_smart: bool = conn
@@ -517,7 +517,7 @@ impl Db {
                 "ALTER TABLE tracks ADD COLUMN explicit INTEGER;
                  ALTER TABLE tracks ADD COLUMN explicit_lyrics INTEGER;
                  ALTER TABLE tracks ADD COLUMN explicit_user INTEGER;
-                 UPDATE tracks SET mtime = 0 WHERE path NOT LIKE 'remote://%';",
+                 UPDATE tracks SET mtime = 0 WHERE path NOT LIKE 'remote://%' AND path NOT LIKE 'ipod-library://%';",
             )?;
             let rows: Vec<(i64, String)> = {
                 let mut st = conn.prepare(
@@ -541,7 +541,7 @@ impl Db {
             conn.execute_batch(
                 "ALTER TABLE tracks ADD COLUMN art_hash TEXT;
                  ALTER TABLE tracks ADD COLUMN folder_art TEXT;
-                 UPDATE tracks SET mtime = 0 WHERE path NOT LIKE 'remote://%';",
+                 UPDATE tracks SET mtime = 0 WHERE path NOT LIKE 'remote://%' AND path NOT LIKE 'ipod-library://%';",
             )?;
         }
         let has_user_cover: bool = conn
@@ -570,7 +570,7 @@ impl Db {
         if !names_done {
             let rows: Vec<(i64, String, Option<i64>)> = {
                 let mut st = conn.prepare(
-                    "SELECT id, path, disc_no FROM tracks WHERE track_no IS NULL AND path NOT LIKE 'remote://%'",
+                    "SELECT id, path, disc_no FROM tracks WHERE track_no IS NULL AND path NOT LIKE 'remote://%' AND path NOT LIKE 'ipod-library://%'",
                 )?;
                 let it = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
                 it.flatten().collect()
@@ -632,7 +632,7 @@ impl Db {
         let _w = WRITER.lock().unwrap_or_else(|e| e.into_inner());
         self.conn.execute("UPDATE albums SET cover_user = NULL WHERE id = ?1", [album_id])?;
         self.conn.execute(
-            "UPDATE tracks SET mtime = 0 WHERE album_id = ?1 AND path NOT LIKE 'remote://%'",
+            "UPDATE tracks SET mtime = 0 WHERE album_id = ?1 AND path NOT LIKE 'remote://%' AND path NOT LIKE 'ipod-library://%'",
             [album_id],
         )?;
         Ok(())
@@ -641,7 +641,7 @@ impl Db {
     /// Mark every local file for the next scan (hand-picked covers stay).
     pub fn reread_all_covers(&self) -> Result<()> {
         let _w = WRITER.lock().unwrap_or_else(|e| e.into_inner());
-        self.conn.execute("UPDATE tracks SET mtime = 0 WHERE path NOT LIKE 'remote://%'", [])?;
+        self.conn.execute("UPDATE tracks SET mtime = 0 WHERE path NOT LIKE 'remote://%' AND path NOT LIKE 'ipod-library://%'", [])?;
         Ok(())
     }
 

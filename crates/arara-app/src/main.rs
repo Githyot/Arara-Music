@@ -12,6 +12,7 @@ mod desktop;
 #[path = "desktop_ios.rs"]
 mod desktop;
 mod models;
+mod music_app;
 mod watchdog;
 
 use cxx_qt_lib::{QGuiApplication, QQmlApplicationEngine, QString, QUrl};
